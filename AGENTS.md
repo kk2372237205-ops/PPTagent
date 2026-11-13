@@ -177,7 +177,7 @@ npm start
   以及其下的 `confirm`、`retry`、`slides/[slideIndex]/image`、`slides/[slideIndex]/regenerate`、`pdf`、`ppt`。
 - 美化 PPT worker 为 `scripts/workers/ppt-polish/ppt-polish-worker.mjs`，健康检查在 `lib/ppt-polish-worker-health.ts`。
 - `npm run dev`、`npm run dev:lite` 和 `npm run agent:workers` 都应包含美化 PPT worker。
-- 美化 PPT 生成页图时并发数为 2；排队和生成中的预览卡都要有动态反馈。
+- 美化 PPT 生成页图时单个任务并发数为 4（`PPT_POLISH_CONCURRENCY`，代码硬上限也是 4），全局最多 4 张同时在跑（`PPT_POLISH_GLOBAL_IMAGE_CONCURRENCY`）；排队和生成中的预览卡都要有动态反馈。
 - **美化的提示词只由用户在界面上写的内容组成**（整套方向 + 逐页要求 + 保护项 + 返工指令），代码里**不得再注入任何预设画面规则**。"封面强情绪、少文字""每页必须有主导插图""默认写实"这类要求曾写进美化提示词，2026-09-30 全部删除——它们和用户"文字图片内容不变、用蓝白科技风"直接冲突，是"不听话"的根因。
 - 中间页的统一色彩、版式语言与上下文连贯，现在**只能靠用户自己在要求里写**（或后续把源页图片接进重绘来保证），不要再靠提示词里偷偷加规则。
 - 预览区不应在用户什么都没写、没有确认方案时展示“生成页面中”的旧占位栏。

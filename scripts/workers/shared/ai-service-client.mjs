@@ -149,6 +149,15 @@ function serviceAgent(proxyUrl, serviceName = "AI 服务", timeoutMs = 300000) {
     const options = {
       headersTimeout: timeoutMs,
       bodyTimeout: timeoutMs,
+      // 连接阶段必须单独给预算。
+      //
+      // undici 的 connectTimeout 默认只有 10 秒（lib/core/connect.js: "timeout = timeout == null ? 10e3"），
+      // 而本文件只设了 headersTimeout / bodyTimeout，于是出现「整体给了 5 分钟、握手却只给 10 秒」。
+      // 实测到 yzstudio.vip 的 TCP 建连会在 0.3–4.7 秒之间晃，4 路并发时更久；
+      // 2026-11-05 美化 PPT 第 1 页就栽在 10 秒这类：报错原文
+      // "UND_ERR_CONNECT_TIMEOUT · Connect Timeout Error (attempted address: yzstudio.vip:443, timeout: 10000ms)"，
+      // 请求根本没发出去。这里把上限抬到 60 秒（不超过调用方自己的总超时）。
+      connectTimeout: Math.min(60_000, timeoutMs),
       // 必须显式关掉 HTTP/2。
       //
       // undici 8 起 allowH2 的默认值变成了 true（undici/lib/core/connect.js:

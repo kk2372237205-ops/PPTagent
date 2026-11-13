@@ -183,8 +183,9 @@ git diff --stat main...HEAD   # 22 个文件，+4053 / -404
 14. **为什么必须有全局闸门**：`processAdvancedGeneratingRun` 的并发上限是**每个任务** 3 张。串行时全局最多 3 张，没问题；并行后会变成 6、9 张一起打中转站 → 容量错误。所以并行模式下两个 Image2 入口（`openAiImage`、`openAiImageWithReferences`）都过 `imageSlot` 信号量。
 15. **并行的安全前提已经存在**：同一页重复调用会重复计费，但 `claimImageCall` 用事务把 `reserved` 改成 `requesting`，天然防重；`tickParallel` 另外用 `inFlight` 表防止同一个任务被重复认领。
 16. **启用前必须做的验证**：同时提交两个任务（各 3–4 页），观察 ① 第二个任务是否不再等第一个画完 ② 单页耗时是否没有明显恶化 ③ 有没有出现 `No available compatible accounts`。**没有做过这个双任务实测就不要合并到 main。**
-17. **美化 PPT 是另一个进程，也要单独打开**：`PPT_POLISH_PARALLEL_RUNS=1`（配 `PPT_POLISH_PARALLEL_RUN_LIMIT`、`PPT_POLISH_GLOBAL_IMAGE_CONCURRENCY`）。两个 worker 各自持有一个全局闸门，所以**最坏情况的中转站并发是两者相加**（例如 4+3=7）；如果开始出现容量错误，先降这两个数字。
+17. **美化 PPT 是另一个进程，也要单独打开**：`PPT_POLISH_PARALLEL_RUNS=1`（配 `PPT_POLISH_CONCURRENCY`、`PPT_POLISH_PARALLEL_RUN_LIMIT`、`PPT_POLISH_GLOBAL_IMAGE_CONCURRENCY`）。两个 worker 各自持有一个全局闸门，所以**最坏情况的中转站并发是两者相加**（例如生成 PPT 4 + 美化 PPT 4 = 8）；如果开始出现容量错误，先降这两个数字。`PPT_POLISH_CONCURRENCY` 是单个任务内同时重绘几页，代码 `Math.min(4, ...)` 硬上限为 4。
 18. **重启恢复（2026-09-30 补上）**：后台脚本被杀时，留在 `generating` 的页面之前会**永久占着并发名额**（`activeCount` 只统计 `generating`，永不减少），整个任务再也画不下去。现在两个出图函数（`processGeneratingRun`、`processAdvancedGeneratingRun`）都会把「超过单页超时 + 1 分钟还没更新」的 `generating` 页重置为 `queued`。所以**中途重启是安全的**，但重启后要等一个超时周期（默认 10 分钟）才会被回收。
+19. **连接阶段的两个坑（2026-11-05 补上）**：undici 的 `connectTimeout` 默认只有 10 秒（`node_modules/undici/lib/core/connect.js` 里 `timeout = 10e3`），而 `scripts/workers/shared/ai-service-client.mjs` 以前只设了 `headersTimeout` / `bodyTimeout`，于是「整体给 5 分钟、握手只给 10 秒」。实测到 `yzstudio.vip:443` 的 TCP 建连会在 0.3–4.7 秒之间晃，4 路并发时更久，10 秒很容易被挤爆——2026-11-05 美化 PPT 第 1 页就是这么废的（`UND_ERR_CONNECT_TIMEOUT`，请求根本没发出去）。现在 `serviceAgent` 显式设 `connectTimeout: Math.min(60_000, timeoutMs)`，并且美化出图的 `openAiImage` 对**连接阶段失败**自动重试 2 次（2 秒、5 秒退避，日志会打印「Image2 连接未建立（第 N 次）」）。注意只重试「连接没建立」这一类：`ECONNRESET`、`socket hang up`、请求总超时可以发生在请求已送达之后，重试会让同一页重复出图、重复计费，所以刻意不重试。
 
 ## 常用验证
 

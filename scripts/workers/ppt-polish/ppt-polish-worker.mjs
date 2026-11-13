@@ -190,9 +190,45 @@ function readableExternalFailure(error) {
   return message || "图片中转服务暂时不可用，请稍后重试。";
 }
 
+// 连接阶段失败的重试退避：2 秒、5 秒，也就是最多空打三次。
+const connectRetryDelays = [2000, 5000];
+
+/**
+ * 判断这次失败是不是「TCP/TLS 连接根本没建立」。
+ *
+ * 只有这种失败可以安全重试：连接没建起来，请求就没发出去，中转站不会出图、不会重复计费。
+ * ECONNRESET / socket hang up / 请求总超时 故意排除在外——它们可能发生在请求已送达之后，
+ * 重试会让一页图被生成两次、算两次钱。
+ */
+function isConnectStageFailure(error) {
+  const codes = new Set();
+  let current = error;
+  for (let depth = 0; current && typeof current === "object" && depth < 5; depth += 1) {
+    if (typeof current.code === "string") codes.add(current.code);
+    current = current.cause;
+  }
+  if (["UND_ERR_CONNECT_TIMEOUT", "ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "ECONNABORTED"]
+    .some(code => codes.has(code))) {
+    return true;
+  }
+  const message = error instanceof Error ? error.message : String(error);
+  return /UND_ERR_CONNECT_TIMEOUT|Connect Timeout Error/i.test(message);
+}
+
 async function openAiImage(prompt, sourcePage) {
-  // 所有美化出图都从这里走，所以全局闸门挂在这一处即可。
-  return imageSlot(() => requestOpenAiImage(prompt, sourcePage));
+  // 所有美化出图都从这里走，所以全局闸门和连接重试都挂在这一处即可。
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await imageSlot(() => requestOpenAiImage(prompt, sourcePage));
+    } catch (error) {
+      if (!isConnectStageFailure(error) || attempt >= connectRetryDelays.length) throw error;
+      const delay = connectRetryDelays[attempt];
+      const detail = (error instanceof Error ? error.message : String(error)).slice(0, 160);
+      // 每次重试都重新抢全局名额，退避期间不占并发。
+      console.warn(`Image2 连接未建立（第 ${attempt + 1} 次），${Math.round(delay / 1000)} 秒后重试：${detail}`);
+      await sleep(delay);
+    }
+  }
 }
 
 async function requestOpenAiImage(prompt, sourcePage) {
