@@ -73,7 +73,7 @@ async function extractPptxSlides(storedName: string, pageNotes: { pages?: string
   const slides = [];
   for (const [index, fileName] of slideFiles.entries()) {
     const xml = await zip.file(fileName)?.async("text");
-    const texts = Array.from(String(xml || "").matchAll(/<a:t[^>]*>([\s\S]*?)<\/a:t>/g))
+    const texts = Array.from(String(xml || "").matchAll(/<a:t\b[^>]*>([\s\S]*?)<\/a:t>/g))
       .map(match => cleanText(xmlText(match[1]), 180))
       .filter(Boolean);
     const uniqueTexts = Array.from(new Set(texts));

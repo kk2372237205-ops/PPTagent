@@ -304,7 +304,7 @@ async function extractPptxSlides(storedName) {
   const slides = [];
   for (const [index, fileName] of slideFiles.entries()) {
     const xml = await zip.file(fileName)?.async("text");
-    const texts = Array.from(String(xml || "").matchAll(/<a:t[^>]*>([\s\S]*?)<\/a:t>/g))
+    const texts = Array.from(String(xml || "").matchAll(/<a:t\b[^>]*>([\s\S]*?)<\/a:t>/g))
       .map(match => cleanText(xmlText(match[1]), 180))
       .filter(Boolean);
     const uniqueTexts = Array.from(new Set(texts));
@@ -466,15 +466,14 @@ async function processGenerating(run) {
       if (result.ok) return { ...slide, status: "completed", storedName: result.storedName, prompt: result.prompt, error: "", updatedAt: result.updatedAt };
       return { ...slide, status: "failed", prompt: result.prompt, error: result.error, updatedAt: result.updatedAt };
     });
-    const firstFailure = results.find(result => !result.ok);
     const coverResult = results.find(result => result.ok && result.slideIndex === 1);
     let status = "generating";
     let error = "";
-    if (firstFailure) {
-      status = "failed";
-      error = firstFailure.error;
-    } else if (mergedSlides.every(slide => slide.status === "completed" && slide.storedName)) {
+    if (mergedSlides.every(slide => slide.status === "completed" && slide.storedName)) {
       status = "review_ready";
+    } else if (!mergedSlides.some(slide => ["queued", "waiting", "generating"].includes(slide.status))) {
+      status = "failed";
+      error = mergedSlides.find(slide => slide.status === "failed")?.error || "部分页面生成失败，请重新生成失败页面。";
     }
     return writeRun(latest, {
       status,
@@ -486,8 +485,12 @@ async function processGenerating(run) {
   if (run.slides.every(slide => slide.status === "completed" && slide.storedName)) {
     return writeRun(run, { status: "review_ready", error: "" });
   }
-  if (run.slides.some(slide => slide.status === "failed")) {
-    return writeRun(run, { status: "failed", error: "部分页面生成失败，请检查页面错误后重新提交。" });
+  if (!run.slides.some(slide => ["queued", "waiting", "generating"].includes(slide.status))
+    && run.slides.some(slide => slide.status === "failed")) {
+    return writeRun(run, {
+      status: "failed",
+      error: run.slides.find(slide => slide.status === "failed")?.error || "部分页面生成失败，请重新生成失败页面。"
+    });
   }
   return run;
 }

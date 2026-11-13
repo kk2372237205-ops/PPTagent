@@ -13,8 +13,8 @@ export async function POST(_request: NextRequest, context: { params: Promise<{ i
   if (!authorization.ok) return NextResponse.json({ error: authorization.error }, { status: authorization.status });
   const run = await readPolishRun(runId);
   if (!run || run.serviceId !== id) return NextResponse.json({ error: "美化任务不存在" }, { status: 404 });
-  if (!["failed", "generating"].includes(run.status)) {
-    return NextResponse.json({ error: "当前美化任务不需要继续生成" }, { status: 400 });
+  if (run.status !== "failed") {
+    return NextResponse.json({ error: "请等待任务结束后再重新生成失败页面" }, { status: 400 });
   }
 
   const workerHealth = pptPolishWorkerHealth();
@@ -24,14 +24,14 @@ export async function POST(_request: NextRequest, context: { params: Promise<{ i
 
   const now = new Date().toISOString();
   const slides = Array.isArray(run.slides) ? run.slides : [];
-  const nextSlides = slides.map((slide: { status?: string; storedName?: string; [key: string]: unknown }) => {
-    if (slide.status === "completed" && slide.storedName) return slide;
-    return { ...slide, status: "queued", error: "", updatedAt: now };
-  });
-  const completed = nextSlides.filter((slide: { status?: string; storedName?: string }) => slide.status === "completed" && slide.storedName).length;
+  const failedCount = slides.filter((slide: { status?: string }) => slide.status === "failed").length;
+  if (!failedCount) return NextResponse.json({ error: "当前任务没有可重新生成的失败页面" }, { status: 400 });
+  const nextSlides = slides.map((slide: { status?: string; [key: string]: unknown }) => (
+    slide.status === "failed" ? { ...slide, status: "queued", error: "", updatedAt: now } : slide
+  ));
   const updated = {
     ...run,
-    status: completed >= nextSlides.length && nextSlides.length > 0 ? "review_ready" : "generating",
+    status: "generating",
     slides: nextSlides,
     error: "",
     updatedAt: now
