@@ -1,5 +1,5 @@
 import { fetch as undiciFetch, ProxyAgent } from "undici";
-import { AI_IMAGE_DISPLAY_NAME, AI_TEXT_DISPLAY_NAME } from "@/lib/employee-ai-labels";
+import { AI_TEXT_DISPLAY_NAME } from "@/lib/employee-ai-labels";
 
 export type AiProvider = "ark" | "openai";
 
@@ -57,16 +57,16 @@ export function imageModelOptions() {
       id: `ark:${DOUBAO_IMAGE_MODEL}`,
       provider: "ark" as const,
       model: DOUBAO_IMAGE_MODEL,
-      label: "豆包 Seedream 5.0",
-      available: Boolean(process.env.ARK_API_KEY),
-      default: true
+      label: "Seedream",
+      available: Boolean(process.env.ARK_API_KEY)
     },
     {
       id: `openai:${openAi.model}`,
       provider: "openai" as const,
       model: openAi.model,
-      label: `ChatGPT ${AI_IMAGE_DISPLAY_NAME}（与生成 PPT 共用）`,
-      available: openAi.configured
+      label: "ChatGPT",
+      available: openAi.configured,
+      default: true
     }
   ];
 }

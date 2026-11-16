@@ -9,6 +9,7 @@ export default defineConfig([
     ".next/**",
     ".next-dev/**",
     ".next-employee-visual/**",
+    ".next-verify-*/**",
     "uploads/**",
     ".venv-image-gpu/**"
   ])

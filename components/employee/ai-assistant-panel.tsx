@@ -111,7 +111,7 @@ export function AiPanel({ service, employee, refresh, notify }: { service: Servi
       setTextModels(result.models.text);
       setImageModels(result.models.image);
       setTextModelId(current => current || result.models.defaultTextModelId);
-      setImageModelId(current => current || result.models.image[0]?.id || "");
+      setImageModelId(current => current || result.models.image.find((model: AiModelOption) => model.default)?.id || result.models.image[0]?.id || "");
     }
     void loadAi();
     return () => { cancelled = true; };
