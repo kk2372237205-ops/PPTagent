@@ -74,6 +74,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
   const form = await request.formData();
   const brief = String(form.get("brief") || "").trim();
   const generationMode = String(form.get("generationMode") || "text");
+  const imageModel = String(form.get("imageModel") || "chatgpt") === "seedream" ? "seedream" : "chatgpt";
   const batchCount = Math.max(1, Math.min(4, Number(form.get("batchCount") || 1) || 1));
   // The old "quality" mode triggered an extra aesthetic retry branch that made
   // outputs less predictable. New runs now stop at high-quality PNG generation;
@@ -95,6 +96,11 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
   }
   if (imageIds.length + uploadFiles.length > maxReferences) return NextResponse.json({ error: `最多选择 ${maxReferences} 张参考图` }, { status: 400 });
   if (generationMode === "mixed" && imageIds.length + uploadFiles.length === 0) return NextResponse.json({ error: "混合模式至少需要一张参考图" }, { status: 400 });
+  // Seedream 走方舟文生图接口，没有参考图编辑能力；这里必须拦住，
+  // 否则任务会进队列后才在后台失败，员工会白等一轮。
+  if (imageModel === "seedream" && generationMode === "mixed") {
+    return NextResponse.json({ error: "Seedream 暂不支持参考图，请切回 ChatGPT 或改用文生图模式" }, { status: 400 });
+  }
 
   const totalBytes = uploadFiles.reduce((sum, file) => sum + file.size, 0);
   if (totalBytes > maxReferenceTotalBytes) return NextResponse.json({ error: "参考图总大小不能超过 40MB" }, { status: 400 });
@@ -127,7 +133,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
       qualityMode,
       // New runs create complete master PNG candidates only.
       generationBudget: batchCount,
-      designIntent: JSON.stringify({ workflow: "openai-smart-image-v1", batchCount }),
+      designIntent: JSON.stringify({ workflow: "openai-smart-image-v1", batchCount, imageModel }),
       brief,
       references: { create: references },
       events: { create: { stage: "queued", status: "queued", detail: `任务已进入智能模式队列，将生成 ${batchCount} 份候选` } }

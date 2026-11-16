@@ -4,6 +4,7 @@
 import { DeckGenerationForm } from "@/components/employee/deck-generation-form";
 import { DeckGenerationRunPanel } from "@/components/employee/deck-run-panels";
 import { ImageGenerationForm } from "@/components/employee/image-generation-form";
+import type { ImageModelChoice } from "@/components/employee/image-generation-form";
 import { PolishPptPlanner } from "@/components/employee/polish-ppt-planner";
 import type { LocalDesignReference, PptPolishRun } from "@/components/employee/polish-types";
 import { ExplodeImagePreview } from "@/components/employee/explode-image-preview";
@@ -205,6 +206,7 @@ function DesignStudio({ service, employee, refresh, notify, back, openEditor }: 
   const [mentorOpen, setMentorOpen] = useState(false);
   const [mentorTool, setMentorTool] = useState<"deck" | "polish" | "image">("deck");
   const [mode, setMode] = useState<"text" | "mixed">("text");
+  const [imageModel, setImageModel] = useState<ImageModelChoice>("chatgpt");
   const [polishRequirement, setPolishRequirement] = useState("");
   const [selectedMaterials, setSelectedMaterials] = useState<string[]>([]);
   const [localReferences, setLocalReferences] = useState<LocalDesignReference[]>([]);
@@ -306,8 +308,9 @@ function DesignStudio({ service, employee, refresh, notify, back, openEditor }: 
   async function createRun(runBrief: string, batchCount: number) {
     if (!runBrief.trim()) return notify("请写下这一页的生成要求");
     if (mode === "mixed" && !selectedCount) return notify("混合模式至少需要一张参考图");
+    if (mode === "mixed" && imageModel === "seedream") return notify("Seedream 暂不支持参考图，请切回 ChatGPT 或改用文生图模式");
     const form = new FormData();
-    form.set("brief", runBrief.trim()); form.set("generationMode", mode); form.set("qualityMode", "standard"); form.set("generatedImageIds", JSON.stringify(mode === "mixed" ? selectedMaterials : [])); form.set("batchCount", String(batchCount));
+    form.set("brief", runBrief.trim()); form.set("generationMode", mode); form.set("imageModel", imageModel); form.set("qualityMode", "standard"); form.set("generatedImageIds", JSON.stringify(mode === "mixed" ? selectedMaterials : [])); form.set("batchCount", String(batchCount));
     if (mode === "mixed") localReferences.forEach(item => form.append("references", item.file));
     setBusy(true);
     try {
@@ -379,6 +382,8 @@ function DesignStudio({ service, employee, refresh, notify, back, openEditor }: 
             service={service}
             mode={mode}
             onModeChange={setMode}
+            imageModel={imageModel}
+            onImageModelChange={setImageModel}
             busy={busy}
             selectedMaterialItems={selectedMaterialItems}
             localReferences={localReferences}

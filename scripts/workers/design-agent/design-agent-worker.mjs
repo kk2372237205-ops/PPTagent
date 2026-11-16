@@ -24,6 +24,14 @@ const openAiImageModel = imageService.model;
 const openAiImageSizes = [imageService.size];
 const openAiPrimaryImageSize = openAiImageSizes[0] || "1536x1024";
 const pollMs = Math.max(1000, Number(process.env.DESIGN_AGENT_POLL_MS || 2500));
+// 智能模式生图可选的第二家上游：火山方舟 Seedream。
+// 它只做文生图，没有参考图编辑能力，混合模式会被建单接口直接拦掉。
+const arkImageEndpoint = "https://ark.cn-beijing.volces.com/api/v3/images/generations";
+const arkImageModel = String(process.env.DOUBAO_IMAGE_MODEL || "doubao-seedream-5-0-260128").trim() || "doubao-seedream-5-0-260128";
+const arkRequest = createServiceFetch({ serviceName: "火山方舟 Seedream", proxyUrl: String(process.env.ARK_PROXY_URL || "").trim() });
+// 上游 524/502 多为网关等不到模型返回，重试一次通常能过；
+// 第三次改用更小的尺寸，减少上游生成耗时，最后再统一缩放到 1920x1080。
+const imageFallbackSize = String(process.env.AI_IMAGE_FALLBACK_SIZE || "1024x1024").trim() || "1024x1024";
 const workerHeartbeatPath = path.join(root, ".next-dev", "design-agent-worker-heartbeat.json");
 let cachedProjectCutoutSkill = null;
 let workerHeartbeatState = "booting";
@@ -143,9 +151,10 @@ async function toContactSheet(files) {
   }
   return await output.png().toBuffer();
 }
-async function openAiImageRaw(plan, vision, mode, references, promptOverride = "") {
+async function openAiImageRaw(plan, vision, mode, references, promptOverride = "", options = {}) {
   requireImageService(imageService);
   const prompt = promptOverride || visualPrompt(plan, vision, mode);
+  const size = options.size || openAiPrimaryImageSize;
   const headers = { Authorization: `Bearer ${imageService.apiKey}` };
   let response;
 
@@ -154,7 +163,7 @@ async function openAiImageRaw(plan, vision, mode, references, promptOverride = "
     const orderedReferences = [...references].sort((a, b) => Number(a.sortOrder || 0) - Number(b.sortOrder || 0));
     const files = await Promise.all(orderedReferences.map(referenceBuffer));
     const primary = multipartBody(
-      { model: openAiImageModel, prompt, n: "1", size: openAiPrimaryImageSize },
+      { model: openAiImageModel, prompt, n: "1", size },
       files.map((file, index) => ({
         field: files.length === 1 ? "image" : "image[]",
         buffer: file.buffer,
@@ -172,7 +181,7 @@ async function openAiImageRaw(plan, vision, mode, references, promptOverride = "
       const contactSheet = await toContactSheet(files);
       const fallback = multipartBody(
         // 这只是多图接口不兼容时的传输回退；提示词仍逐字保持员工提交内容。
-        { model: openAiImageModel, prompt, n: "1", size: openAiPrimaryImageSize },
+        { model: openAiImageModel, prompt, n: "1", size },
         [{ field: "image", buffer: contactSheet, name: "all-references.png", mime: "image/png" }]
       );
       response = await imageRequest(`${imageService.baseUrl}/images/edits`, {
@@ -189,11 +198,97 @@ async function openAiImageRaw(plan, vision, mode, references, promptOverride = "
   response = await imageRequest(`${imageService.baseUrl}/images/generations`, {
     method: "POST",
     headers: { ...headers, "Content-Type": "application/json" },
-    body: JSON.stringify(imageGenerationBody(imageService, prompt))
+    body: JSON.stringify(imageGenerationBody({ ...imageService, size }, prompt))
   });
   const result = safeJson(await response.text(), {});
   if (!response.ok || !result.data?.[0]) throw providerHttpError(imageService.serviceName, response, result, "图片中转生成失败");
   return imageBufferFromServiceResult(result.data[0]);
+}
+
+// 握手：在真正发图片生成请求之前，先确认上游网络与鉴权可用。
+// 只请求 /models 这类只读接口，不会创建任何图片任务，也不产生生图费用。
+// 中转站没实现 /models（404/405）时无法据此判断，直接放行，避免把可用服务误判为故障。
+async function imageHandshake(model) {
+  if (model === "seedream") {
+    if (!String(process.env.ARK_API_KEY || "").trim()) throw new Error("尚未配置 ARK_API_KEY，Seedream 不可用。");
+    return;
+  }
+  requireImageService(imageService);
+  let lastError = null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const response = await imageRequest(`${imageService.baseUrl}/models`, {
+        method: "GET",
+        headers: { Authorization: `Bearer ${imageService.apiKey}` }
+      }, 15000);
+      if (response.ok) return;
+      if (response.status === 404 || response.status === 405) return;
+      const body = safeJson(await response.text().catch(() => ""), {});
+      lastError = new Error(`${imageService.serviceName} 握手失败（HTTP ${response.status}）：${providerError(body, "上游未返回原因")}`);
+      if (![502, 503, 504, 524].includes(response.status)) break;
+    } catch (error) {
+      lastError = error;
+    }
+    await sleep(1500 * (attempt + 1));
+  }
+  const reason = lastError instanceof Error ? lastError.message : String(lastError || "未知原因");
+  throw new Error(`ChatGPT 图片服务握手失败：${reason}。本次没有发出图片生成请求，不产生生图费用。`);
+}
+
+// 只对“看起来是上游抖动”的错误重试：网关 5xx/524、连接中断、本机等待超时。
+// 鉴权错误、安全审核、参数错误一律不重试，避免无意义地重复计费。
+function isTransientImageError(error) {
+  const message = error instanceof Error ? error.message : String(error);
+  if (/\(524\)|\(502\)|\(503\)|\(504\)|Upstream request failed|上游服务异常|上游请求失败/i.test(message)) return true;
+  if (/AI_REQUEST_TIMEOUT|超过 \d+ 秒|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|socket hang up|fetch failed|other side closed/i.test(message)) return true;
+  return false;
+}
+
+async function generateSeedreamImage(prompt) {
+  const apiKey = String(process.env.ARK_API_KEY || "").trim();
+  if (!apiKey) throw new Error("尚未配置 ARK_API_KEY，Seedream 不可用。");
+  const response = await arkRequest(arkImageEndpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+    body: JSON.stringify({
+      model: arkImageModel,
+      prompt,
+      sequential_image_generation: "disabled",
+      response_format: "url",
+      size: "2K",
+      stream: false,
+      watermark: true
+    })
+  }, 300000);
+  const result = safeJson(await response.text(), {});
+  if (!response.ok || !result.data?.[0]) throw new Error(`Seedream API error (${response.status}): ${providerError(result, "图片生成失败")}`);
+  const image = result.data[0];
+  if (image.b64_json) return Buffer.from(image.b64_json, "base64");
+  if (!image.url) throw new Error("Seedream 没有返回图片内容");
+  const download = await arkRequest(image.url, {}, 90000);
+  if (!download.ok) throw new Error("Seedream 生成图下载失败");
+  return Buffer.from(await download.arrayBuffer());
+}
+
+async function generateMasterWithRetry(run, batchIndex, prompt, imageModel) {
+  // 第 1、2 次用正常尺寸，第 3 次改用较小尺寸，尽量避开上游网关超时。
+  const sizePlan = [null, null, imageFallbackSize];
+  let lastError = null;
+  for (let attempt = 0; attempt < sizePlan.length; attempt += 1) {
+    try {
+      if (imageModel === "seedream") return await generateSeedreamImage(prompt);
+      return await openAiImageRaw({}, {}, run.generationMode, run.references || [], prompt, sizePlan[attempt] ? { size: sizePlan[attempt] } : {});
+    } catch (error) {
+      if (error?.code === "DESIGN_AGENT_CANCELLED") throw error;
+      lastError = error;
+      if (!isTransientImageError(error) || attempt === sizePlan.length - 1) throw error;
+      const nextSize = sizePlan[attempt + 1];
+      await logEvent(run.id, `batch-${batchIndex + 1}-retry`, "running",
+        `第 ${attempt + 1} 次生成失败，${Math.round((attempt === 0 ? 3000 : 8000) / 1000)} 秒后重试${nextSize ? `（改用 ${nextSize}）` : ""}：${safeFailureDetail(error)}`);
+      await sleep(attempt === 0 ? 3000 : 8000);
+    }
+  }
+  throw lastError || new Error("图片生成失败");
 }
 
 async function imageBufferFromServiceResult(image) {
@@ -213,6 +308,17 @@ function isOpenAiSafetyRejection(error) {
 }
 function employeeFacingFailure(error) {
   const message = error instanceof Error ? error.message : String(error);
+  // 握手失败本身就是给员工看的中文说明，直接透出，不要被兜底文案盖掉。
+  if (/握手失败/.test(message)) return message;
+  if (/尚未配置 ARK_API_KEY|尚未配置 AI_IMAGE_API_KEY/.test(message)) return message;
+  if (/\(524\)|Upstream request failed|上游服务异常|上游请求失败/i.test(message)) return "上游生图服务超时（524），已自动重试仍未成功。请稍后重试，或先把生成份数改成 1 份。";
+  if (/Seedream API error/i.test(message)) {
+    if (/quota|exceeded|insufficient|额度|余额/i.test(message)) return "Seedream 额度或余额不足，请检查火山方舟账户。";
+    if (/401|403|api key|unauthorized|forbidden/i.test(message)) return "Seedream 授权异常，请检查服务端 ARK_API_KEY 配置。";
+    if (/429|rate limit|too many requests/i.test(message)) return "Seedream 请求较多，请稍后再试。";
+    if (/\)\s*5\d\d/.test(message)) return "Seedream 上游服务异常，已自动重试仍未成功，请稍后再试。";
+    return "Seedream 暂时没有生成成功，请稍后重试，或改用 ChatGPT。";
+  }
   if (/safety system|safety policy/i.test(message)) return "参考图或提示词触发 OpenAI 安全审核，请更换参考图或改用更通用的原创描述。";
   if (/超过 5 分钟|timeout|timed out/i.test(message)) return "OpenAI 图片生成超时，请稍后重试。";
   if (/Techsz|TECHSZ|佐糖|X-API-KEY/i.test(message)) {
@@ -1160,15 +1266,16 @@ async function buildSmartExplodeRun(run, masterImage, masterBuffer, cleanStoredN
   });
   return { explodeRun, reconstructionName, needsReview, warnings: finalWarnings };
 }
-async function createSmartBatch(run, job, batchIndex) {
+async function createSmartBatch(run, job, batchIndex, imageModel = "chatgpt") {
   await ensureRunActive(run.id);
   const masterPrompt = smartMasterPrompt(run);
+  const modelLabel = imageModel === "seedream" ? "Seedream" : "ChatGPT";
   if (run.generationMode === "mixed") {
     const referenceCount = run.references?.length || 0;
-    await logEvent(run.id, `batch-${batchIndex + 1}-mixed-master`, "running", `Mixed mode sends ${referenceCount} equally weighted reference image(s) directly to OpenAI for the master image. Downstream pipeline is identical to text-to-image mode.`);
+    await logEvent(run.id, `batch-${batchIndex + 1}-mixed-master`, "running", `Mixed mode sends ${referenceCount} equally weighted reference image(s) directly to ${modelLabel} for the master image. Downstream pipeline is identical to text-to-image mode.`);
   }
-  await logEvent(run.id, `batch-${batchIndex + 1}-master`, "running", `OpenAI is generating master image ${batchIndex + 1}.`);
-  const masterBuffer = await normalizeSlidePng(await openAiImageRaw({}, {}, run.generationMode, run.references || [], masterPrompt), "#08244f");
+  await logEvent(run.id, `batch-${batchIndex + 1}-master`, "running", `${modelLabel} is generating master image ${batchIndex + 1}.`);
+  const masterBuffer = await normalizeSlidePng(await generateMasterWithRetry(run, batchIndex, masterPrompt, imageModel), "#08244f");
   const masterStoredName = nowName("png");
   await writeFile(path.join(imageRoot, masterStoredName), masterBuffer);
   const masterImage = await db.generatedImage.create({ data: { jobId: job.id, storedName: masterStoredName, originalUrl: null } });
@@ -1192,13 +1299,20 @@ async function createSmartBatch(run, job, batchIndex) {
 async function processRun(run) {
   await ensureDirs();
   const batchCount = clampBatchCount(run.generationBudget);
-  await setRun(run.id, { workflowState: "image_generation", designIntent: JSON.stringify({ workflow: "employee-prompt-image-v1", batchCount }), error: null, generationAttempts: 0, evaluationAttempts: 0 });
+  const intent = safeJson(run.designIntent || "{}", {});
+  const imageModel = intent.imageModel === "seedream" ? "seedream" : "chatgpt";
+  const modelLabel = imageModel === "seedream" ? "Seedream" : "ChatGPT";
+  await setRun(run.id, { workflowState: "image_generation", designIntent: JSON.stringify({ workflow: "employee-prompt-image-v1", batchCount, imageModel }), error: null, generationAttempts: 0, evaluationAttempts: 0 });
   await logEvent(run.id, "context", "completed", "已加载员工提交的文字与明确套用的夹子；没有追加预设提示词。");
-  const job = await db.generationJob.create({ data: { prompt: run.brief, status: "processing", provider: "design-agent", model: openAiImageModel, serviceId: run.serviceId, employeeId: run.employeeId } });
+  // 握手放在创建 generationJob 之前：上游不可用时直接失败，不留下“已开始”的空任务。
+  await logEvent(run.id, "handshake", "running", `正在握手检查 ${modelLabel} 图片服务…`);
+  await imageHandshake(imageModel);
+  await logEvent(run.id, "handshake", "completed", `${modelLabel} 握手通过，开始生成 ${batchCount} 份候选。`);
+  const job = await db.generationJob.create({ data: { prompt: run.brief, status: "processing", provider: "design-agent", model: imageModel === "seedream" ? arkImageModel : openAiImageModel, serviceId: run.serviceId, employeeId: run.employeeId } });
   await setRun(run.id, { generatedJobId: job.id, visualPrompt: run.brief });
   const batches = [];
   for (let index = 0; index < batchCount; index += 1) {
-    const batch = await createSmartBatch(run, job, index);
+    const batch = await createSmartBatch(run, job, index, imageModel);
     batches.push(batch);
     const first = batches[0];
     await setRun(run.id, { generationAttempts: batches.length, selectedImageId: first.assetFiles.masterImageId, layoutPlan: JSON.stringify({ workflow: "openai-smart-image-v1", title: "Smart mode PNG candidates", batches, assetFiles: first.assetFiles, qa: first.qa }) });

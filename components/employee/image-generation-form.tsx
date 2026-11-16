@@ -9,11 +9,14 @@ import type { MaterialItem, Service } from "@/lib/employee-api-types";
 import type { LocalDesignReference, PolishPromptClip } from "./polish-types";
 
 type ImageMode = "text" | "mixed";
+export type ImageModelChoice = "chatgpt" | "seedream";
 
 type Props = {
   service: Service;
   mode: ImageMode;
   onModeChange: (mode: ImageMode) => void;
+  imageModel: ImageModelChoice;
+  onImageModelChange: (model: ImageModelChoice) => void;
   busy: boolean;
   selectedMaterialItems: MaterialItem[];
   localReferences: LocalDesignReference[];
@@ -37,7 +40,7 @@ async function responseJson(response: Response): Promise<Record<string, unknown>
  * 夹子复用美化 PPT 的员工级接口，因此两处看到、编辑的是同一组数据。
  */
 export function ImageGenerationForm({
-  service, mode, onModeChange, busy, selectedMaterialItems,
+  service, mode, onModeChange, imageModel, onImageModelChange, busy, selectedMaterialItems,
   localReferences, selectedCount, onAddFiles, onRemoveMaterial, onRemoveLocal,
   onSubmit, notify
 }: Props) {
@@ -119,6 +122,7 @@ export function ImageGenerationForm({
   function submit() {
     if (!effectiveBrief) return notify("请写下生成要求，或至少套用一个夹子");
     if (effectiveBrief.length > 3000) return notify("手写要求和夹子合计不能超过 3000 字");
+    if (imageModel === "seedream" && mode === "mixed") return notify("Seedream 暂不支持参考图，请切回 ChatGPT 或改用文生图模式");
     if (mode === "mixed" && !selectedCount) return notify("混合模式至少需要一张参考图");
     onSubmit(effectiveBrief, batchCount);
   }
@@ -128,9 +132,27 @@ export function ImageGenerationForm({
       <button type="button" className={mode === "text" ? "active" : ""} onClick={() => onModeChange("text")}>
         <Sparkles/><span>文生图模式<small>只把文字要求提交给图片模型</small></span>
       </button>
-      <button type="button" className={mode === "mixed" ? "active" : ""} onClick={() => onModeChange("mixed")}>
-        <ImagePlus/><span>混合模式<small>可选多张图片与文字要求一起生成</small></span>
+      <button
+        type="button"
+        className={mode === "mixed" ? "active" : ""}
+        disabled={imageModel === "seedream"}
+        title={imageModel === "seedream" ? "Seedream 暂不支持参考图，切回 ChatGPT 后可用混合模式" : undefined}
+        onClick={() => onModeChange("mixed")}
+      >
+        <ImagePlus/><span>混合模式<small>{imageModel === "seedream" ? "Seedream 暂不支持参考图" : "可选多张图片与文字要求一起生成"}</small></span>
       </button>
+    </div>
+    <div className="image-model-row">
+      <label htmlFor="smart-image-model">生图模型</label>
+      <select
+        id="smart-image-model"
+        value={imageModel}
+        onChange={event => onImageModelChange(event.target.value === "seedream" ? "seedream" : "chatgpt")}
+      >
+        <option value="chatgpt">ChatGPT</option>
+        <option value="seedream">Seedream</option>
+      </select>
+      <small>{imageModel === "seedream" ? "Seedream 走火山方舟，暂不支持参考图" : "ChatGPT 走 GPT Image，开始前会先握手检查上游"}</small>
     </div>
     <label>生成要求<textarea value={brief} onChange={event => setBrief(event.target.value)} placeholder="例如：将这一页做成深蓝科技发布会风格，突出列车底盘巡检机器人，保留未来感与大片留白…"/></label>
     {appliedClips.length > 0 && <div className="image-applied-clip-list" aria-label="已套用夹子">

@@ -40,6 +40,10 @@ async function probeService(kind: "text" | "image") {
       headers: { Authorization: `Bearer ${config.apiKey}` }
     }, 15000);
     if (response.ok) return { ok: true, error: "" };
+    // 部分中转站不实现 /models；这只能说明“探测不到”，不能据此判定服务不可用。
+    if (response.status === 404 || response.status === 405) {
+      return { ok: true, error: "" };
+    }
 
     const body = await response.json().catch(() => null);
     return {

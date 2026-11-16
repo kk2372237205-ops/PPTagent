@@ -164,6 +164,8 @@ async function probeOpenAiImageService(config: ReturnType<typeof aiImageConfig>)
       headers: { Authorization: `Bearer ${config.apiKey}` }
     }, 15000);
     if (response.ok) return { ok: true as const };
+    // 中转站没实现 /models 时无法探测，但生图本身可能完全可用，不能因此拦截。
+    if (response.status === 404 || response.status === 405) return { ok: true as const };
     const body = await response.json().catch(() => null);
     return {
       ok: false as const,
