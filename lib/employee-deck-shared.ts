@@ -60,6 +60,17 @@ export function deckStatusText(status: string) {
   } as Record<string, string>)[status] || status;
 }
 
+/** 单页生成状态 → 员工看得懂的中文；卡片上只显示这一行，不再显示原始报错。 */
+export function deckSlideStatusText(status: string) {
+  return ({
+    waiting: "等待后续生成",
+    queued: "排队中",
+    generating: "正在生成中",
+    completed: "已生成",
+    failed: "生成失败"
+  } as Record<string, string>)[status] || status;
+}
+
 export function formatDeckFileSize(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;

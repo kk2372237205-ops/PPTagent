@@ -804,3 +804,12 @@
   .employee-root .image-generation-form .design-mode { grid-template-columns:1fr; }
   .employee-root .image-reference-actions { align-items:flex-start; flex-direction:column; }
 }
+
+/* 生成 PPT 逐页卡片：状态只保留这一行彩色文字，原始报错不再显示在卡片上。
+   失败原因仍保留在任务记录里，需要排查时看任务事件即可。 */
+.employee-root .deck-slide-preview .deck-slide-state { font-size:11px; font-weight:700; }
+.employee-root .deck-slide-preview .deck-slide-state.waiting { color:#e5c36d; }
+.employee-root .deck-slide-preview .deck-slide-state.queued { color:#e58e94; }
+.employee-root .deck-slide-preview .deck-slide-state.generating,
+.employee-root .deck-slide-preview .deck-slide-state.completed { color:#83c79d; }
+.employee-root .deck-slide-preview .deck-slide-state.failed { color:#ed9299; }

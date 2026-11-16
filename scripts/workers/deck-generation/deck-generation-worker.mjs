@@ -25,6 +25,7 @@ import {
   textFromResponse,
   textRequestBody
 } from "../shared/ai-service-client.mjs";
+import { CONNECT_RETRY_DELAYS, isConnectStageFailure } from "../shared/network-errors.mjs";
 
 const root = process.cwd();
 loadEnv();
@@ -2072,17 +2073,19 @@ function transientAiFailure(error, options = {}) {
 }
 
 async function withTransientRetry(operation, delays = [900, 2200], options = {}) {
-  let lastError;
-  for (let attempt = 0; attempt <= delays.length; attempt += 1) {
+  for (let attempt = 0; ; attempt += 1) {
     try {
       return await operation();
     } catch (error) {
-      lastError = error;
-      if (!transientAiFailure(error, options) || attempt >= delays.length) throw error;
-      await sleep(delays[attempt]);
+      if (!transientAiFailure(error, options)) throw error;
+      // 连接阶段失败（TCP/TLS 根本没建起来）说明请求没有送出去，中转站不会出图、不产生费用，
+      // 所以可以给更长的退避和更多次数：这条链路对新建连接很不友好，1.2/3 秒的短退避基本等于原地重试。
+      // 请求已送达之后的失败仍按调用方给的短退避，避免长期占着并发名额。
+      const schedule = isConnectStageFailure(error) ? CONNECT_RETRY_DELAYS : delays;
+      if (attempt >= schedule.length) throw error;
+      await sleep(schedule[attempt]);
     }
   }
-  throw lastError;
 }
 
 function rgbHex(color) {
