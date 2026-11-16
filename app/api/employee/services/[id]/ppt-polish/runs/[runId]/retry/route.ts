@@ -27,7 +27,9 @@ export async function POST(_request: NextRequest, context: { params: Promise<{ i
   const failedCount = slides.filter((slide: { status?: string }) => slide.status === "failed").length;
   if (!failedCount) return NextResponse.json({ error: "当前任务没有可重新生成的失败页面" }, { status: 400 });
   const nextSlides = slides.map((slide: { status?: string; [key: string]: unknown }) => (
-    slide.status === "failed" ? { ...slide, status: "queued", error: "", updatedAt: now } : slide
+    // retryCount 归零：用户主动重新提交一次，就该重新拿到“失败后自动补试一次”的机会。
+    // 否则上一轮已经用掉补试的页，这次点击只会得到一次尝试，网络一抖就再次失败。
+    slide.status === "failed" ? { ...slide, status: "queued", error: "", retryCount: 0, updatedAt: now } : slide
   ));
   const updated = {
     ...run,

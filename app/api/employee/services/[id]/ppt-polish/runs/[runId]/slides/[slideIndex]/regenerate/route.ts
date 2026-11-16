@@ -50,7 +50,8 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     error: "",
     updatedAt: now,
     slides: run.slides.map((item: { slideIndex: number }) => item.slideIndex === targetIndex
-      ? { ...item, status: "queued", storedName: undefined, prompt: undefined, error: "", lastInstruction: instruction, updatedAt: now }
+      // retryCount 归零：手动重生也算一次新的提交，重新获得“失败后自动补试一次”的机会。
+      ? { ...item, status: "queued", storedName: undefined, prompt: undefined, error: "", retryCount: 0, lastInstruction: instruction, updatedAt: now }
       : item)
   };
   await writePolishRun(runId, updated);

@@ -11,6 +11,11 @@ import {
   createServiceFetch,
   requireImageEdits
 } from "../shared/ai-service-client.mjs";
+import {
+  CONNECT_RETRY_DELAYS,
+  isConnectStageFailure,
+  isEarlyConnectionReset
+} from "../shared/network-errors.mjs";
 import { createPptPolishSourcePages } from "./ppt-polish-source-pages.mjs";
 
 const root = process.cwd();
@@ -181,7 +186,9 @@ function readableExternalFailure(error) {
   const message = error instanceof Error ? error.message : String(error);
   if (error instanceof Error && error.name === "AbortError") return "图片中转服务等待超时，请稍后重试。";
   if (/fetch failed|network|connect|socket|econn|enotfound|etimedout|tls|ssl/i.test(message)) {
-    return `无法直连图片中转服务：${message}。请检查 AI_IMAGE_BASE_URL 和中转站状态。`;
+    // 说明走的是直连还是专用代理：以前无论哪种都写成“无法直连”，排查时会误判。
+    const route = imageService.proxyUrl ? "专用代理" : "直连";
+    return `无法通过${route}访问图片中转站（网络层失败，与提示词无关）：${message}。可稍后点“重新生成本页”；如果反复出现，请为 AI_IMAGE_PROXY_URL 配置稳定代理，或检查本机到 yzstudio.vip 的网络。`;
   }
   if (/401|invalid_api_key|incorrect api key|unauthorized/i.test(message)) return "图片中转服务授权异常，请检查 AI_IMAGE_API_KEY。";
   if (/403|forbidden|permission|not have access|does not have access|not authorized/i.test(message)) return "图片中转服务没有当前模型权限，请检查 AI_IMAGE_MODEL。";
@@ -190,43 +197,39 @@ function readableExternalFailure(error) {
   return message || "图片中转服务暂时不可用，请稍后重试。";
 }
 
-// 连接阶段失败的重试退避：2 秒、5 秒，也就是最多空打三次。
-const connectRetryDelays = [2000, 5000];
-
-/**
- * 判断这次失败是不是「TCP/TLS 连接根本没建立」。
- *
- * 只有这种失败可以安全重试：连接没建起来，请求就没发出去，中转站不会出图、不会重复计费。
- * ECONNRESET / socket hang up / 请求总超时 故意排除在外——它们可能发生在请求已送达之后，
- * 重试会让一页图被生成两次、算两次钱。
- */
-function isConnectStageFailure(error) {
-  const codes = new Set();
-  let current = error;
-  for (let depth = 0; current && typeof current === "object" && depth < 5; depth += 1) {
-    if (typeof current.code === "string") codes.add(current.code);
-    current = current.cause;
-  }
-  if (["UND_ERR_CONNECT_TIMEOUT", "ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "ECONNABORTED"]
-    .some(code => codes.has(code))) {
-    return true;
-  }
-  const message = error instanceof Error ? error.message : String(error);
-  return /UND_ERR_CONNECT_TIMEOUT|Connect Timeout Error/i.test(message);
-}
+// 连接阶段判定与退避表统一放在 shared/network-errors.mjs，纯函数、可单独测试。
+const connectRetryDelays = CONNECT_RETRY_DELAYS;
 
 async function openAiImage(prompt, sourcePage) {
   // 所有美化出图都从这里走，所以全局闸门和连接重试都挂在这一处即可。
-  for (let attempt = 0; ; attempt += 1) {
+  let connectRetries = 0;
+  let resetRetries = 0;
+  for (;;) {
+    const startedAt = Date.now();
     try {
       return await imageSlot(() => requestOpenAiImage(prompt, sourcePage));
     } catch (error) {
-      if (!isConnectStageFailure(error) || attempt >= connectRetryDelays.length) throw error;
-      const delay = connectRetryDelays[attempt];
+      const elapsed = Date.now() - startedAt;
       const detail = (error instanceof Error ? error.message : String(error)).slice(0, 160);
-      // 每次重试都重新抢全局名额，退避期间不占并发。
-      console.warn(`Image2 连接未建立（第 ${attempt + 1} 次），${Math.round(delay / 1000)} 秒后重试：${detail}`);
-      await sleep(delay);
+      if (isConnectStageFailure(error) && connectRetries < connectRetryDelays.length) {
+        const delay = connectRetryDelays[connectRetries];
+        connectRetries += 1;
+        // 每次重试都重新抢全局名额，退避期间不占并发。
+        console.warn(`Image2 连接未建立（第 ${connectRetries} 次重试，${Math.round(delay / 1000)} 秒后）：${detail}`);
+        await sleep(delay);
+        continue;
+      }
+      if (isEarlyConnectionReset(error, elapsed) && resetRetries < 1) {
+        resetRetries += 1;
+        console.warn(`Image2 连接在 ${elapsed}ms 内被重置，重建连接重试一次：${detail}`);
+        await sleep(1500);
+        continue;
+      }
+      if (connectRetries + resetRetries > 0) {
+        const attempts = connectRetries ? `已自动重试连接 ${connectRetries} 次` : "已自动重建连接重试 1 次";
+        throw new Error(`${detail}（${attempts}）`, { cause: error });
+      }
+      throw error;
     }
   }
 }
