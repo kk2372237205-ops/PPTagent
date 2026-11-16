@@ -223,7 +223,6 @@ export function PolishInlineRun({ service, run, busy, workerWarning, onBack, onC
         <p className={`polish-slide-status ${slide.status}`}>
           {slide.status === "waiting" ? "等待后续生成" : slide.status === "queued" ? "排队中" : slide.status === "generating" ? "正在生成中" : slide.status === "completed" ? "已生成" : slide.status === "failed" ? "生成失败" : slide.status}
         </p>
-        {slide.error && <p>{slide.error}</p>}
         <footer><button onClick={() => onRegenerate(slide.slideIndex, "reroll")} disabled={busy || !canRegenerate}>重新生成本页</button><button onClick={() => onRegenerate(slide.slideIndex, "closer_previous")} disabled={busy || !canRegenerate}>更贴近上一页</button></footer>
       </article>;
       })}</div>
