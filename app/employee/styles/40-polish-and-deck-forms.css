@@ -55,12 +55,22 @@
 }
 .employee-root .polish-inline-run .polish-page-note-summary-list b { color:#dceaf0; font-size:11px; }
 .employee-root .polish-inline-run .polish-page-note-summary-list small { overflow:hidden; color:#9fb8c7; font-size:10px; text-align:right; text-overflow:ellipsis; white-space:nowrap; }
-.employee-root .polish-inline-run .deck-slide-grid article > .polish-slide-note-summary {
+.employee-root .polish-inline-run .deck-slide-grid article > .polish-slide-status {
   margin:10px 12px;
-  color:#9fb8c7;
   font-size:10px;
+  font-weight:750;
   line-height:1.4;
 }
+.employee-root .polish-inline-run .polish-slide-status.waiting { color:#e5c36d; }
+.employee-root .polish-inline-run .polish-slide-status.queued { color:#e58e94; }
+.employee-root .polish-inline-run .polish-slide-status.generating,
+.employee-root .polish-inline-run .polish-slide-status.completed { color:#83c79d; }
+.employee-root .polish-inline-run .polish-slide-status.failed { color:#ed9299; }
+.employee-root .polish-inline-run .deck-slide-grid article header .polish-slide-state.queued,
+.employee-root .polish-inline-run .deck-slide-grid article header .polish-slide-state.failed { color:#e58e94; }
+.employee-root .polish-inline-run .deck-slide-grid article header .polish-slide-state.waiting { color:#e5c36d; }
+.employee-root .polish-inline-run .deck-slide-grid article header .polish-slide-state.generating,
+.employee-root .polish-inline-run .deck-slide-grid article header .polish-slide-state.completed { color:#83c79d; }
 .employee-root .polish-inline-run .polish-emergency-cancel {
   display:inline-flex;
   align-items:center;

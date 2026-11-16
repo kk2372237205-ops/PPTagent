@@ -205,9 +205,11 @@ export function PolishInlineRun({ service, run, busy, workerWarning, onBack, onC
         const slidePending = ["queued", "waiting", "generating"].includes(slide.status);
         const slideImageUrl = employeeApi.urls.polish.slideImage(service.id, run.id, slide.slideIndex, slide.updatedAt);
         return <article key={slide.slideIndex}>
-        <header><b>{slide.title || `第 ${slide.slideIndex} 页`}</b><span>{slide.status}</span></header>
-        <button className="deck-slide-preview" disabled={!slide.storedName} onClick={() => slide.storedName && onPreview({ url: slideImageUrl, title: slide.title || `第 ${slide.slideIndex} 页` })}>{slide.storedName ? <img src={slideImageUrl} alt={slide.title}/> : <><LoaderCircle className={!workerBlocked && slidePending ? "spin" : ""}/><span>{workerBlocked ? "等待 Worker" : slide.status}</span></>}</button>
-        {slide.note && <p className="polish-slide-note-summary">已保存本页修改要求</p>}
+        <header><b>{`第 ${slide.slideIndex} 页`}</b></header>
+        <button className="deck-slide-preview" disabled={!slide.storedName} onClick={() => slide.storedName && onPreview({ url: slideImageUrl, title: `第 ${slide.slideIndex} 页` })}>{slide.storedName ? <img src={slideImageUrl} alt={`第 ${slide.slideIndex} 页`}/> : <><LoaderCircle className={!workerBlocked && slidePending ? "spin" : ""}/><span>{workerBlocked ? "等待 Worker" : slide.status === "waiting" ? "等待后续生成" : slide.status === "generating" ? "正在生成中" : "排队中"}</span></>}</button>
+        <p className={`polish-slide-status ${slide.status}`}>
+          {slide.status === "waiting" ? "等待后续生成" : slide.status === "queued" ? "排队中" : slide.status === "generating" ? "正在生成中" : slide.status === "completed" ? "已生成" : slide.status === "failed" ? "生成失败" : slide.status}
+        </p>
         {slide.error && <p>{slide.error}</p>}
         <footer><button onClick={() => onRegenerate(slide.slideIndex, "reroll")} disabled={busy || !canRegenerate}>重新生成本页</button><button onClick={() => onRegenerate(slide.slideIndex, "closer_previous")} disabled={busy || !canRegenerate}>更贴近上一页</button></footer>
       </article>;

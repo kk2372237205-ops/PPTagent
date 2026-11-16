@@ -71,17 +71,12 @@ async function extractPptxSlides(storedName: string, pageNotes: { pages?: string
   if (!slideFiles.length) throw new Error("没有从 PPTX 中识别到幻灯片页面。");
   const now = new Date().toISOString();
   const slides = [];
-  for (const [index, fileName] of slideFiles.entries()) {
-    const xml = await zip.file(fileName)?.async("text");
-    const texts = Array.from(String(xml || "").matchAll(/<a:t\b[^>]*>([\s\S]*?)<\/a:t>/g))
-      .map(match => cleanText(xmlText(match[1]), 180))
-      .filter(Boolean);
-    const uniqueTexts = Array.from(new Set(texts));
+  for (const [index] of slideFiles.entries()) {
     const slideIndex = index + 1;
     slides.push({
       slideIndex,
-      title: uniqueTexts.find(item => item.length >= 2) || `第 ${slideIndex} 页`,
-      originalText: cleanText(uniqueTexts.join(" / "), 1800),
+      title: `第 ${slideIndex} 页`,
+      originalText: "",
       note: pageNoteFor(slideIndex, pageNotes),
       status: "queued",
       updatedAt: now
@@ -111,13 +106,4 @@ function pageNoteFor(index: number, pageNotes: { pages?: string; note?: string }
 
 function cleanText(value: string, maxLength: number) {
   return String(value || "").replace(/\s+/g, " ").trim().slice(0, maxLength);
-}
-
-function xmlText(value: string) {
-  return String(value || "")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&amp;/g, "&")
-    .replace(/&quot;/g, "\"")
-    .replace(/&apos;/g, "'");
 }

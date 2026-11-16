@@ -278,15 +278,6 @@ async function requestOpenAiImage(prompt, sourcePage) {
  *
  * 要恢复任何一条旧规则，看 git 历史（c484d36 及更早）。
  */
-function xmlText(value) {
-  return String(value || "")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&amp;/g, "&")
-    .replace(/&quot;/g, "\"")
-    .replace(/&apos;/g, "'");
-}
-
 function cleanText(value, maxLength = 2200) {
   return String(value || "").replace(/\s+/g, " ").trim().slice(0, maxLength);
 }
@@ -302,16 +293,11 @@ async function extractPptxSlides(storedName) {
     .sort((a, b) => Number(a.match(/slide(\d+)\.xml/i)?.[1] || 0) - Number(b.match(/slide(\d+)\.xml/i)?.[1] || 0));
   if (!slideFiles.length) throw new Error("没有从 PPTX 中识别到幻灯片页面。");
   const slides = [];
-  for (const [index, fileName] of slideFiles.entries()) {
-    const xml = await zip.file(fileName)?.async("text");
-    const texts = Array.from(String(xml || "").matchAll(/<a:t\b[^>]*>([\s\S]*?)<\/a:t>/g))
-      .map(match => cleanText(xmlText(match[1]), 180))
-      .filter(Boolean);
-    const uniqueTexts = Array.from(new Set(texts));
+  for (const [index] of slideFiles.entries()) {
     slides.push({
       slideIndex: index + 1,
-      title: uniqueTexts.find(item => item.length >= 2) || `第 ${index + 1} 页`,
-      originalText: cleanText(uniqueTexts.join(" / "), 1800),
+      title: `第 ${index + 1} 页`,
+      originalText: "",
       note: "",
       status: "queued",
       updatedAt: new Date().toISOString()
@@ -447,7 +433,9 @@ async function processGenerating(run) {
   }
   const activeCount = run.slides.filter(slide => slide.status === "generating").length;
   const slots = Math.max(0, polishConcurrency - activeCount);
-  const nextSlides = run.slides.filter(slide => ["queued", "waiting"].includes(slide.status)).slice(0, slots);
+  const queuedSlides = run.slides.filter(slide => slide.status === "queued");
+  const waitingSlides = run.slides.filter(slide => slide.status === "waiting");
+  const nextSlides = (queuedSlides.length ? queuedSlides : activeCount === 0 ? waitingSlides : []).slice(0, slots);
   if (nextSlides.length) {
     const started = new Date().toISOString();
     const activeIndexes = new Set(nextSlides.map(slide => slide.slideIndex));
@@ -464,7 +452,16 @@ async function processGenerating(run) {
       const result = resultMap.get(slide.slideIndex);
       if (!result) return slide;
       if (result.ok) return { ...slide, status: "completed", storedName: result.storedName, prompt: result.prompt, error: "", updatedAt: result.updatedAt };
-      return { ...slide, status: "failed", prompt: result.prompt, error: result.error, updatedAt: result.updatedAt };
+      const retryCount = Number(slide.retryCount || 0);
+      const canRetryLater = retryCount < 1;
+      return {
+        ...slide,
+        status: canRetryLater ? "waiting" : "failed",
+        retryCount: canRetryLater ? retryCount + 1 : retryCount,
+        prompt: result.prompt,
+        error: result.error,
+        updatedAt: result.updatedAt
+      };
     });
     const coverResult = results.find(result => result.ok && result.slideIndex === 1);
     let status = "generating";

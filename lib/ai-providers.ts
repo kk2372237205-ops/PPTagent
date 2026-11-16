@@ -57,7 +57,7 @@ export function imageModelOptions() {
       id: `ark:${DOUBAO_IMAGE_MODEL}`,
       provider: "ark" as const,
       model: DOUBAO_IMAGE_MODEL,
-      label: "Seedream 5.0",
+      label: "豆包 Seedream 5.0",
       available: Boolean(process.env.ARK_API_KEY),
       default: true
     },
@@ -65,7 +65,7 @@ export function imageModelOptions() {
       id: `openai:${openAi.model}`,
       provider: "openai" as const,
       model: openAi.model,
-      label: AI_IMAGE_DISPLAY_NAME,
+      label: `ChatGPT ${AI_IMAGE_DISPLAY_NAME}（与生成 PPT 共用）`,
       available: openAi.configured
     }
   ];
