@@ -25,7 +25,7 @@ async function responseJson(response: Response): Promise<Record<string, any>> {
   try { return JSON.parse(text); } catch { return { error: `服务返回了无法识别的内容（HTTP ${response.status}）` }; }
 }
 
-export function PolishInlineRun({ service, run, busy, workerWarning, onBack, onConfirm, onCreatePpt, onAddPageNotes, onCancel, onRegenerate, onRetry, onPreview }: {
+export function PolishInlineRun({ service, run, busy, workerWarning, onBack, onConfirm, onCreatePpt, onAddPageNotes, onSaveAllPageNotes, onCancel, onRegenerate, onRetry, onPreview }: {
   service: Service;
   run: PptPolishRun;
   busy: boolean;
@@ -34,6 +34,7 @@ export function PolishInlineRun({ service, run, busy, workerWarning, onBack, onC
   onConfirm: () => void;
   onCreatePpt: () => void;
   onAddPageNotes: (pageIndexes: number[], note: string | { manualNote: string; clipIds: string[]; replace?: boolean }, replace?: boolean) => void;
+  onSaveAllPageNotes: (entries: { pageIndex: number; note: string; clipIds: string[] }[]) => void;
   onCancel: () => void;
   onRegenerate: (slideIndex: number, action: "reroll" | "closer_previous") => void;
   onRetry: () => void;
@@ -59,6 +60,18 @@ export function PolishInlineRun({ service, run, busy, workerWarning, onBack, onC
   const sourcePageCount = run.sourceSnapshot?.pageCount || sourcePages.length;
   const selectingSourcePages = run.status === "source_ready" && sourcePages.length > 0;
   const sourceConverting = ["confirmed", "planning"].includes(run.status) && run.options?.convertSourcePages !== false;
+  // 「全部保存」只提交真正有改动且有内容的页面，避免覆盖已保存内容或写入空记录。
+  const savablePages = selectingSourcePages ? sourcePages.map(page => {
+    const draft = pageDraft(page.pageIndex).trim();
+    const clipIds = selectedClipIds(page.pageIndex);
+    const saved = savedPageNote(page.pageIndex);
+    const savedDraft = String(saved?.manualNote ?? "").trim();
+    const savedClipIds = Array.isArray(saved?.clipIds) ? saved.clipIds : [];
+    const changed = draft !== savedDraft
+      || clipIds.length !== savedClipIds.length
+      || clipIds.some((clipId, index) => clipId !== savedClipIds[index]);
+    return { pageIndex: page.pageIndex, note: draft, clipIds, changed };
+  }).filter(page => page.changed && (page.note || page.clipIds.length)) : [];
   useEffect(() => {
     if (!selectingSourcePages) return;
     let live = true;
@@ -142,7 +155,7 @@ export function PolishInlineRun({ service, run, busy, workerWarning, onBack, onC
       </div>
       <div>
         {run.status === "plan_ready" && <><button className="design-secondary polish-plan-back" onClick={onBack} disabled={busy}><ChevronLeft/>返回修改</button><button className="design-apply" onClick={onConfirm} disabled={busy}>确认并转换页面</button></>}
-        {run.status === "source_ready" && <button className="design-apply" onClick={onConfirm} disabled={busy}>开始生成页面</button>}
+        {run.status === "source_ready" && <><button className="design-secondary polish-save-all-notes" onClick={() => onSaveAllPageNotes(savablePages.map(({ pageIndex, note, clipIds }) => ({ pageIndex, note, clipIds })))} disabled={busy || !savablePages.length} title={savablePages.length ? `一次保存这 ${savablePages.length} 页的要求` : "没有需要保存的改动"}><Save/>全部保存</button><button className="design-apply" onClick={onConfirm} disabled={busy}>开始生成页面</button></>}
         {["plan_ready", "confirmed", "planning", "source_ready", "generating"].includes(run.status) && <button className="polish-emergency-cancel" onClick={onCancel} disabled={busy}><OctagonX/>取消任务（紧急）</button>}
         {run.status === "failed" && run.slides?.length > 0 && <button className="design-apply" onClick={onRetry} disabled={busy}>重新生成失败页面</button>}
         {["review_ready", "pdf_ready"].includes(run.status) && <button className="design-apply" onClick={onCreatePpt} disabled={busy}>转化 PPT</button>}

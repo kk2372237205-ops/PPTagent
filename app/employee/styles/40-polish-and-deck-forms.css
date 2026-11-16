@@ -406,6 +406,22 @@
 }
 .employee-root .polish-inline-run .polish-save-page-note:disabled { opacity:.45; cursor:not-allowed; }
 
+/* 顶部「全部保存」：与逐页保存同色系，让批量动作和主生成按钮区分开。 */
+.employee-root .polish-inline-run .design-run-head .design-secondary.polish-save-all-notes {
+  border:1px solid rgba(117,177,150,.48);
+  background:rgba(54,127,91,.72);
+  color:#effbf4;
+}
+.employee-root .polish-inline-run .design-run-head .design-secondary.polish-save-all-notes:hover:not(:disabled) {
+  background:rgba(66,146,106,.86);
+  border-color:rgba(146,206,175,.62);
+  color:#ffffff;
+}
+.employee-root .polish-inline-run .design-run-head .design-secondary.polish-save-all-notes:disabled {
+  opacity:.4;
+  cursor:not-allowed;
+}
+
 /* 夹子：默认是一枚收起的胶囊，展开后呈现可套用规则和编辑器。 */
 .employee-root .polish-inline-run .polish-clip-island {
   align-self:flex-start;

@@ -218,6 +218,21 @@ export function useSmartStudioRuns(service: Service, notify: (text: string) => v
     } finally { setBusy(false); }
   }
 
+  /**
+   * 一次保存多页各自不同的要求。接口侧合并成一次写盘，避免逐页请求互相覆盖。
+   */
+  async function saveAllPolishPageNotes(entries: { pageIndex: number; note: string; clipIds: string[] }[]) {
+    if (!activePolishRun || !entries.length) return;
+    setBusy(true);
+    try {
+      const response = await employeeApi.polish.addPageNotes(service.id, activePolishRun.id, { notes: entries });
+      const result = await responseJson(response);
+      if (!response.ok) return notify(result.error || "全部保存失败");
+      setPolishRun(result.run as PptPolishRun);
+      notify(`已保存 ${entries.length} 页的修改要求`);
+    } finally { setBusy(false); }
+  }
+
   async function cancelPolishRun() {
     if (!activePolishRun) return;
     setBusy(true);
@@ -309,6 +324,6 @@ export function useSmartStudioRuns(service: Service, notify: (text: string) => v
     invalidateDeckLoad,
     setDeckRun, setPolishRun,
     deckActions: { confirmDeckRun, replanDeckRun, createDeckPpt, regenerateDeckSlide },
-    polishActions: { confirmPolishRun, createPolishPpt, addPolishPageNotes, cancelPolishRun, regeneratePolishSlide, retryPolishRun }
+    polishActions: { confirmPolishRun, createPolishPpt, addPolishPageNotes, saveAllPolishPageNotes, cancelPolishRun, regeneratePolishSlide, retryPolishRun }
   };
 }
