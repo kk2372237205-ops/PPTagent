@@ -149,6 +149,19 @@ function serviceAgent(proxyUrl, serviceName = "AI 服务", timeoutMs = 300000) {
     const options = {
       headersTimeout: timeoutMs,
       bodyTimeout: timeoutMs,
+      // 空闲连接必须留得够久，否则每一页都要重新握手。
+      //
+      // undici 的 keepAliveTimeout 默认只有 4 秒。美化 PPT 逐页出图时，两条请求之间的
+      // 空档经常超过 4 秒，连接一关，下一页就重新做一次 TCP + TLS 握手。
+      // 而这条链路最脆的正是握手环节：2026-11-16 实测本机到 yzstudio.vip，
+      //   · 每次新建连接：8 次请求有 6 次卡到 30 秒超时；
+      //   · 复用同一条连接：6 次全部成功，耗时 0.27–1.2 秒。
+      // 也就是说，"每页都重连"等于每页都重新赌一次握手。把空闲上限抬到 2 分钟，
+      // 整批页面尽量复用已建立的连接，失败率会大幅下降。
+      // 若中转站悄悄掐断空闲连接，下一次请求会立刻 ECONNRESET（<3 秒），
+      // 由 network-errors.mjs 的 isEarlyConnectionReset 重建连接重试一次。
+      keepAliveTimeout: Math.max(4000, Number(process.env.AI_KEEPALIVE_TIMEOUT_MS || 120000)),
+      keepAliveMaxTimeout: Math.max(10000, Number(process.env.AI_KEEPALIVE_MAX_TIMEOUT_MS || 600000)),
       // 连接阶段必须单独给预算。
       //
       // undici 的 connectTimeout 默认只有 10 秒（lib/core/connect.js: "timeout = timeout == null ? 10e3"），

@@ -558,6 +558,8 @@ Image2 接收这份任务包和整套视觉规则条带。内容资料图片与�
 
 网络层另外有一层“免费重试”，只针对请求根本没发出去的失败：TCP/TLS 建连超时（含裸 `ETIMEDOUT: connect ...`）、`ECONNREFUSED`、`ENOTFOUND`、`EAI_AGAIN`、`EHOSTUNREACH` 等，按 3 秒、8 秒、20 秒退避最多重试 3 次；这类失败不会出图，也不会产生费用。连接在 3 秒内就被重置（`ECONNRESET` / `socket hang up`）时，图片不可能已生成，额外允许重建连接重试一次。晚于 3 秒的重置和整体请求超时仍不自动重试，避免同一页被生成两次。失败提示会明确写出是“直连”还是“专用代理”失败，并给出下一步动作，不再统一写成“无法直连”。
 
+同一层还放宽了连接池保活：undici 默认空闲 4 秒就断开，而逐页出图间隔常超过 4 秒，等于每页都重新握手。2026-11-16 实测本机到 `yzstudio.vip`，每次新建连接 8 次请求有 6 次卡到 30 秒超时；复用同一条连接 6 次全部成功、单次 0.27–1.2 秒。因此空闲上限调到 2 分钟（`AI_KEEPALIVE_TIMEOUT_MS`），整批页面尽量复用同一条已建立连接。
+
 单页预览图接口：
 
 - `GET /api/employee/services/[id]/ppt-polish/runs/[runId]/slides/[slideIndex]/image`
