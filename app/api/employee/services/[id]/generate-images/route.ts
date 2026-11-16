@@ -84,6 +84,10 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
   if (!apiKey) {
     return NextResponse.json({ error: `尚未配置 ${model.provider === "ark" ? "ARK_API_KEY" : "AI_IMAGE_API_KEY"}，请先在服务端环境变量中配置密钥` }, { status: 503 });
   }
+  if (model.provider === "openai") {
+    const handshake = await probeOpenAiImageService(imageService);
+    if (!handshake.ok) return NextResponse.json({ error: handshake.error }, { status: 503 });
+  }
   if (model.provider === "ark" && reference instanceof File && reference.size) {
     return NextResponse.json({ error: "Seedream 5.0 暂不支持参考图，请先移除参考图后生成" }, { status: 400 });
   }
@@ -150,6 +154,26 @@ async function runImageGenerationJob(task: ImageGenerationTask) {
     await db.generationJob.update({ where: { id: task.jobId }, data: { status: "failed", error: message } });
   } finally {
     activeJobs.delete(task.jobId);
+  }
+}
+
+async function probeOpenAiImageService(config: ReturnType<typeof aiImageConfig>) {
+  try {
+    const response = await aiImageFetch(`${config.baseUrl}/models`, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${config.apiKey}` }
+    }, 15000);
+    if (response.ok) return { ok: true as const };
+    const body = await response.json().catch(() => null);
+    return {
+      ok: false as const,
+      error: readProviderError(body, `${config.serviceName} 握手失败（HTTP ${response.status}），未创建图片任务`)
+    };
+  } catch (error) {
+    return {
+      ok: false as const,
+      error: `${error instanceof Error ? error.message : `${config.serviceName} 握手失败`}，未创建图片任务`
+    };
   }
 }
 

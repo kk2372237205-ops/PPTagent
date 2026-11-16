@@ -16,7 +16,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Bot, Download, FileText, ImagePlus, LoaderCircle, Paperclip, RefreshCw, Send, Sparkles, WandSparkles, X } from "lucide-react";
 import { employeeApi } from "@/lib/employee-api";
-import { AI_IMAGE_DISPLAY_NAME, AI_TEXT_DISPLAY_NAME } from "@/lib/employee-ai-labels";
+import { AI_TEXT_DISPLAY_NAME } from "@/lib/employee-ai-labels";
 import type { AiMessage, AiModelOption, Employee, OpenAiHealth, Service, TrackedImageJob } from "@/lib/employee-api-types";
 import { generatedImageDownloadUrl, generatedImageUrl } from "@/lib/employee-image-urls";
 import { finishImageDrag, writeImageDragData } from "@/lib/employee-image-tools";
@@ -91,13 +91,15 @@ export function AiPanel({ service, employee, refresh, notify }: { service: Servi
   const imageProviderHealth = selectedImageModel?.provider === "ark"
     ? {
       ok: selectedImageModel.available,
-      text: selectedImageModel.available ? "Seedream 5.0 已配置 ARK_API_KEY" : "尚未配置 ARK_API_KEY"
+      checking: false,
+      text: selectedImageModel.available ? "Seedream 已就绪" : "尚未配置 ARK_API_KEY"
     }
     : {
       ok: Boolean(openAiHealth?.image?.ok),
+      checking: openAiHealthChecking,
       text: openAiHealth?.image?.ok
-        ? `${AI_IMAGE_DISPLAY_NAME} 已配置`
-        : openAiHealth?.image?.error || openAiHealth?.error || "正在检查图片中转服务..."
+        ? "ChatGPT 握手通过，可开始生成"
+        : openAiHealth?.image?.error || "正在检查 ChatGPT 图片服务..."
     };
 
   useEffect(() => {
@@ -127,7 +129,7 @@ export function AiPanel({ service, employee, refresh, notify }: { service: Servi
         const response = await employeeApi.ai.health();
         const result = await response.json();
         const health = response.ok ? result : { ok: false, error: result.error || "中转配置检查失败" };
-        retryAfter = health.ok ? 60000 : 10000;
+        retryAfter = health.image?.ok ? 60000 : 10000;
         if (!cancelled) setOpenAiHealth(health);
       } catch {
         if (!cancelled) setOpenAiHealth({ ok: false, error: "中转配置检查失败" });
@@ -200,7 +202,7 @@ export function AiPanel({ service, employee, refresh, notify }: { service: Servi
 
   async function generate() {
     if (!prompt.trim() || busy) return;
-    if (selectedImageModel?.provider === "openai" && openAiHealth?.image && !openAiHealth.image.ok) return notify(openAiHealth.image.error || "图片中转服务当前不可用");
+    if (selectedImageModel?.provider === "openai" && !openAiHealth?.image?.ok) return notify(openAiHealth?.image?.error || "ChatGPT 图片服务握手尚未通过，请等待检查完成或重新检查");
     if (selectedImageModel?.provider === "ark" && !selectedImageModel.available) return notify("尚未配置 ARK_API_KEY");
     const form = new FormData();
     form.set("prompt", prompt);
@@ -266,7 +268,7 @@ export function AiPanel({ service, employee, refresh, notify }: { service: Servi
   return <aside className="ai-panel">
     <header><div><WandSparkles/><span><b>AI 创作助手</b><small>{employee.name} 的独立上下文</small></span></div><i>AI</i></header>
     <div className="ai-tabs"><button className={tab === "chat" ? "active" : ""} onClick={() => setTab("chat")}><Bot/>文本助手</button><button className={tab === "image" ? "active" : ""} onClick={() => setTab("image")}><ImagePlus/>AI 图片</button></div>
-    {tab === "image" && selectedImageModel && <div className={"ai-health " + (imageProviderHealth.ok ? "ok" : "error")}><span>{imageProviderHealth.text}</span>{selectedImageModel.provider === "openai" && !imageProviderHealth.ok && <button title="重新检查图片中转配置" onClick={() => setOpenAiHealthCheckNonce(value => value + 1)} disabled={openAiHealthChecking}><RefreshCw className={openAiHealthChecking ? "spin" : ""}/></button>}</div>}
+    {tab === "image" && selectedImageModel && <div className={"ai-health " + (imageProviderHealth.ok ? "ok" : imageProviderHealth.checking ? "checking" : "error")}><span>{imageProviderHealth.text}</span>{selectedImageModel.provider === "openai" && <button title="重新握手检查图片中转" onClick={() => setOpenAiHealthCheckNonce(value => value + 1)} disabled={openAiHealthChecking}><RefreshCw className={openAiHealthChecking ? "spin" : ""}/></button>}</div>}
     {tab === "chat" && selectedTextModel && <div className={"ai-health " + (textProviderHealth.ok ? "ok" : "error")}><span>{textProviderHealth.text}</span>{selectedTextModel.provider === "openai" && !textProviderHealth.ok && <button title="重新检查文字中转配置" onClick={() => setOpenAiHealthCheckNonce(value => value + 1)} disabled={openAiHealthChecking}><RefreshCw className={openAiHealthChecking ? "spin" : ""}/></button>}</div>}
     {tab === "chat" ? <>
       <div className="ai-model-row"><select value={textModelId} onChange={event => setTextModelId(event.target.value)}>{textModels.map(model => <option key={model.id} value={model.id}>{model.label}{model.available ? "" : "（未配置）"}</option>)}</select></div>
@@ -276,7 +278,7 @@ export function AiPanel({ service, employee, refresh, notify }: { service: Servi
       </div>
       <div className="ai-composer ai-chat-composer"><textarea value={chatText} onChange={event => setChatText(event.target.value)} onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void sendChat(); } }} placeholder="让 AI 帮你分析客户需求、整理大纲、优化页面文案..."/><div><button className="ai-generate" onClick={sendChat} disabled={chatBusy || !chatText.trim()}>{chatBusy ? <LoaderCircle className="spin"/> : <Send/>}发送</button></div></div>
     </> : <>
-      <div className="ai-model-row"><select value={imageModelId} onChange={event => { const nextId = event.target.value; setImageModelId(nextId); if (imageModels.find(model => model.id === nextId)?.provider === "ark") setReference(null); }}>{imageModels.map(model => <option key={model.id} value={model.id}>{model.label}{model.available ? "" : "（未配置）"}</option>)}</select></div>
+      <div className="ai-model-row ai-image-model-row"><label htmlFor="ai-image-model">生图模型</label><select id="ai-image-model" aria-label="生图模型" value={imageModelId} onChange={event => { const nextId = event.target.value; setImageModelId(nextId); if (imageModels.find(model => model.id === nextId)?.provider === "ark") setReference(null); }}>{imageModels.map(model => <option key={model.id} value={model.id}>{model.label}{model.available ? "" : "（未配置）"}</option>)}</select></div>
       <div ref={imageFeedRef} className="ai-feed">
         {imageJobCards}
         {(images.length || imageJobCards.length) ? images.map(image => {

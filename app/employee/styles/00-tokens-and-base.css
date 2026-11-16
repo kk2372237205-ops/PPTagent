@@ -244,8 +244,13 @@
 .ai-health button svg { width:13px;height:13px; }
 .ai-health.ok { color:#8fd0ac; }
 .ai-health.error { color:#ffb4c7; }
+.ai-health.checking { color:#e4c477; }
 .ai-model-row { padding:8px 10px;border-bottom:1px solid #27354a;background:#172133; }
 .ai-model-row select { width:100%;height:30px;border:1px solid #344158;border-radius:8px;background:#1c273a;color:#e4eaf2;padding:0 8px;font-size:8px;outline:0; }
+.ai-image-model-row { display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:10px; }
+.ai-image-model-row label { color:#c7d1de;font-size:11px;font-weight:600;white-space:nowrap; }
+.ai-image-model-row select { height:34px;font-size:12px; }
+.ai-image-model-row + .ai-feed { min-height:0; }
 .ai-feed { min-height:0;overflow:auto;padding:12px; }.ai-feed article { margin-bottom:12px;padding:9px;border:1px solid #2c3a50;border-radius:13px;background:#1c283c; }.ai-image-preview { width:100%;border:0;padding:0;background:#101827;border-radius:9px;overflow:hidden;display:block;cursor:zoom-in; }.ai-image-preview img { width:100%;height:155px;object-fit:cover;display:block; }.ai-feed article p { margin:8px 2px;color:#b6c1d1;font-size:8px;line-height:1.55;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden; }.ai-feed article > div { display:flex;align-items:center;gap:7px; }.ai-feed article > div span { margin-right:auto;color:#75869e;font-size:7px; }.ai-feed article a,.ai-feed article > div button { height:28px;border:1px solid #3b485c;border-radius:8px;background:#212f45;color:#d9e2ed;display:flex;align-items:center;gap:4px;padding:0 7px;text-decoration:none;font-size:7px;cursor:pointer; }.ai-feed article a svg,.ai-feed article > div button svg { width:12px; }.ai-welcome { height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;color:#8190a6;padding:20px; }.ai-welcome > svg { width:38px;height:38px;color:#ba6681; }.ai-welcome h3 { margin:13px 0 7px;color:#d9e0ea;font-size:12px; }.ai-welcome p { max-width:240px;margin:0;font-size:8px;line-height:1.7; }
 .ai-feed article.ai-job-card { border-color:#38536f;background:#18283b; }
 .ai-feed article.ai-job-card.failed { border-color:#71384f;background:#2a1d2b; }

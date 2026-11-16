@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { currentEmployeeAccess, hasEmployeeFeature } from "@/lib/employee-auth";
-import { openAiDiagnosticsConfig } from "@/lib/ai-providers";
+import { aiImageConfig, aiImageFetch, aiTextConfig, aiTextFetch, openAiDiagnosticsConfig, readProviderError } from "@/lib/ai-providers";
 
 export const runtime = "nodejs";
 
@@ -12,16 +12,12 @@ export async function GET() {
   }
 
   const services = openAiDiagnosticsConfig();
-  const text = {
-    ...services.text,
-    ok: services.text.configured,
-    error: services.text.configured ? "" : "尚未配置 AI_TEXT_API_KEY"
-  };
-  const image = {
-    ...services.image,
-    ok: services.image.configured,
-    error: services.image.configured ? "" : "尚未配置 AI_IMAGE_API_KEY"
-  };
+  const [textProbe, imageProbe] = await Promise.all([
+    probeService("text"),
+    probeService("image")
+  ]);
+  const text = { ...services.text, ...textProbe };
+  const image = { ...services.image, ...imageProbe };
   const errors = [text.error, image.error].filter(Boolean);
 
   return NextResponse.json({
@@ -30,4 +26,30 @@ export async function GET() {
     image,
     error: errors.join("；")
   });
+}
+
+async function probeService(kind: "text" | "image") {
+  const config = kind === "text" ? aiTextConfig() : aiImageConfig();
+  const keyName = kind === "text" ? "AI_TEXT_API_KEY" : "AI_IMAGE_API_KEY";
+  if (!config.apiKey) return { ok: false, error: `尚未配置 ${keyName}` };
+
+  try {
+    const fetcher = kind === "text" ? aiTextFetch : aiImageFetch;
+    const response = await fetcher(`${config.baseUrl}/models`, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${config.apiKey}` }
+    }, 15000);
+    if (response.ok) return { ok: true, error: "" };
+
+    const body = await response.json().catch(() => null);
+    return {
+      ok: false,
+      error: readProviderError(body, `${config.serviceName} 握手失败（HTTP ${response.status}）`)
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : `${config.serviceName} 握手失败`
+    };
+  }
 }

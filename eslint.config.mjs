@@ -10,6 +10,7 @@ export default defineConfig([
     ".next-dev/**",
     ".next-employee-visual/**",
     ".next-verify-*/**",
+    ".next-handshake-verify-*/**",
     "uploads/**",
     ".venv-image-gpu/**"
   ])
