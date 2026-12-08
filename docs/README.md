@@ -40,6 +40,11 @@
    - 想知道“某个模式到底有哪些文件”时看这份：界面 / 接口 / 后台脚本 / 提示词 / 数据表 / 产物 / 共享层。
    - `project-map.md` 按**目录**组织，这份按**功能**组织，两者互补。
 
+9. `deploy-ubuntu-lan.md`
+   - 把项目部署到 Ubuntu 服务器（校内网、纯 IP、无域名）的完整步骤、验证清单和排错表。
+   - 配套文件：`docker-compose.lan.yml` + `.env.lan.example`。
+   - 要对照公网 HTTPS 部署，看 `docker-compose.production.yml` 与 `Caddyfile`。
+
 根目录的 `AGENTS.md` 是必须遵守的协作规则；它不是功能清单，历史已移到 `docs/archive/`。
 
 ## 代码模块怎么找

@@ -1,0 +1,101 @@
+# 校内网 / 纯 IP 部署（无域名、无 HTTPS）
+#
+# 和 docker-compose.production.yml 的区别：
+#   - 不用 Caddy：没有域名就申请不到证书，纯 IP 走 http 更省事也更少一层故障点。
+#   - app 直接映射 3000，ONLYOFFICE 直接映射 18080，浏览器访问 http://<服务器IP>:3000。
+#   - APP_INTERNAL_URL 指向 app 容器，ONLYOFFICE 容器靠它在服务端取文件、写回调；
+#     ONLYOFFICE_PUBLIC_URL 是浏览器加载编辑器脚本用的地址，必须是宿主机 IP。
+#
+# 使用前：复制 .env.lan.example 为 .env，填好 SERVER_IP 和各项密钥。
+# 启动：  docker compose -f docker-compose.lan.yml up -d --build
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: file:./dev.db
+      APP_PUBLIC_URL: http://${SERVER_IP}:3000
+      # ONLYOFFICE 与后台脚本在容器网络里访问本服务，必须用容器名而不是宿主机 IP。
+      APP_INTERNAL_URL: http://app:3000
+      ONLYOFFICE_URL: http://onlyoffice:80
+      ONLYOFFICE_PUBLIC_URL: http://${SERVER_IP}:18080
+    ports:
+      - "3000:3000"
+    volumes:
+      - wzlcf_database:/app/prisma
+      - wzlcf_uploads:/app/uploads
+    networks:
+      - wzlcf
+
+  # 生成 PPT / 美化 PPT / 生图 / 图片炸开的后台脚本组。
+  # 和网站分成两个容器，重启用友只重启 app 时不会打断正在跑的任务。
+  agent-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    command: ["sh", "-c", "node scripts/init-db.mjs && node scripts/agent-workers.mjs"]
+    depends_on:
+      app:
+        condition: service_started
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: file:./dev.db
+      APP_INTERNAL_URL: http://app:3000
+      ONLYOFFICE_URL: http://onlyoffice:80
+      COMPONENT_EXTRACTOR_URL: http://component-extractor:8765
+    volumes:
+      - wzlcf_database:/app/prisma
+      - wzlcf_uploads:/app/uploads
+    networks:
+      - wzlcf
+
+  # 图片炸开的本地抠图服务（OpenCV GrabCut）。没它也能用，会走内置降级。
+  component-extractor:
+    build:
+      context: .
+      dockerfile: Dockerfile.components
+    restart: unless-stopped
+    environment:
+      COMPONENT_EXTRACTOR_HOST: 0.0.0.0
+      COMPONENT_EXTRACTOR_PORT: 8765
+      COMPONENT_EXTRACTOR_DEVICE: ${COMPONENT_EXTRACTOR_DEVICE:-auto}
+    networks:
+      - wzlcf
+
+  # 在线 PPT 编辑。Windows 上用的是 Docker Desktop，Ubuntu 上是 Docker Engine，
+  # 镜像是同一个，不需要换。
+  onlyoffice:
+    image: onlyoffice/documentserver:latest
+    restart: unless-stopped
+    ports:
+      - "18080:80"
+    environment:
+      JWT_ENABLED: "true"
+      JWT_SECRET: ${ONLYOFFICE_JWT_SECRET}
+      JWT_HEADER: Authorization
+      # 纯 IP 部署必须打开这两项，否则编辑器拒绝加载私有地址上的文档。
+      ALLOW_PRIVATE_IP_ADDRESS: "true"
+      ALLOW_META_IP_ADDRESS: "true"
+    volumes:
+      - onlyoffice_data:/var/www/onlyoffice/Data
+      - ./onlyoffice/local-production-linux.json:/etc/onlyoffice/documentserver/local-production-linux.json:ro
+      - ./public/onlyoffice-plugins/wzlcf-image-bridge:/var/www/onlyoffice/documentserver/sdkjs-plugins/wzlcf-image-bridge:ro
+    networks:
+      - wzlcf
+
+networks:
+  wzlcf:
+
+volumes:
+  wzlcf_database:
+  wzlcf_uploads:
+  onlyoffice_data:

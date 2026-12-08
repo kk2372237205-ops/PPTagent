@@ -1,4 +1,8 @@
-FROM node:22-bookworm-slim
+# 基础镜像可通过 build-arg 换源：国内或校园网拉不动 Docker Hub 时用镜像站，例如
+#   docker compose -f docker-compose.lan.yml build \
+#     --build-arg NODE_IMAGE=docker.m.daocloud.io/library/node:22-bookworm-slim
+ARG NODE_IMAGE=node:22-bookworm-slim
+FROM ${NODE_IMAGE}
 
 RUN apt-get update \
   && apt-get install -y --no-install-recommends poppler-utils \
@@ -6,8 +10,14 @@ RUN apt-get update \
 
 WORKDIR /app
 
+# 可选：国内服务器拉 npm 包很慢时，用
+#   docker compose -f docker-compose.lan.yml build --build-arg NPM_REGISTRY=https://registry.npmmirror.com
+# 默认不覆盖，仍然是官方源。
+ARG NPM_REGISTRY=""
+
 COPY package.json package-lock.json ./
-RUN npm ci
+RUN if [ -n "$NPM_REGISTRY" ]; then npm config set registry "$NPM_REGISTRY"; fi \
+  && npm ci
 
 COPY . .
 RUN npx prisma generate && npm run build -- --webpack

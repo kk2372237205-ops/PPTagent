@@ -30,3 +30,6 @@ __pycache__/
 Thumbs.db
 .vscode/
 .idea/
+
+# 各次验证构建留下的临时输出目录（.next-verify-* / .next-handshake-* 等）
+.next-*/
