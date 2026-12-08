@@ -679,7 +679,7 @@ async function processPpt(run) {
     return writeRun(run, { codiaResponse: result, error: "" });
   }
   if (task.status === "failed" || task.status === "canceled") {
-    throw new Error(task.error || `Codia PDF 转 PPT 任务${task.status === "canceled" ? "已取消" : "失败"}`);
+    throw new Error(codiaTaskFailureMessage(task));
   }
   if (task.status !== "succeeded") throw new Error(`Codia 返回了未知任务状态：${task.status || "empty"}`);
   const pptUrl = task.result?.ppt_url;
@@ -693,6 +693,26 @@ async function processPpt(run) {
     codiaResponse: result,
     error: ""
   });
+}
+
+/**
+ * 把 Codia 的任务失败原因翻成员工能看懂的话。
+ *
+ * Codia 的 data.error 常常只有一个机器码（例如 CREDIT_INSUFFICIENT），
+ * 直接抛给界面就变成一行英文，员工不知道该找谁。这里把已知的几条讲清楚，
+ * 未知的原样带出来，便于排查时仍能查到原始错误。
+ */
+function codiaTaskFailureMessage(task) {
+  const code = String(task?.error_code || task?.error || "").trim();
+  const hint = {
+    CREDIT_INSUFFICIENT: "Codia 额度不足：pdf_to_ppt 每页 13 credits，请到 Codia 后台充值后再点「生成 PPT」。",
+    QUEUE_FULL: "Codia 当前排队任务过多，请稍后重试。",
+    RATE_LIMITED: "Codia 触发了频率限制，请等一分钟再试。",
+    INVALID_INPUT: "Codia 拒绝了这份 PDF，请确认页面图都正常生成后再重试。"
+  }[code];
+  if (hint) return hint;
+  if (code) return `Codia 转 PPT 失败：${code}`;
+  return task?.status === "canceled" ? "Codia 转 PPT 任务已取消" : "Codia 转 PPT 任务失败";
 }
 
 async function failRun(run, error) {
