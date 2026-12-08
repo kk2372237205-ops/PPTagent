@@ -61,7 +61,8 @@ cd pptagent
 git log --oneline -1        # 确认在 main 上
 ```
 
-仓库是私有的，第一次 clone 会要 GitHub 账号密码或 token。
+仓库目前是**公开**的，`clone` 不需要任何凭据。
+如果以后改成私有，服务器上要先配 deploy key 或个人访问 token，否则 `clone` 和 `git pull` 都会失败。
 
 **不要**把 Windows 那台机器上的 `.env`、`prisma/dev.db`、`uploads/` 拷过来——按你的选择，这次用空库。
 
