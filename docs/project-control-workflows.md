@@ -572,18 +572,19 @@ Image2 接收这份任务包和整套视觉规则条带。内容资料图片与�
 - `action = reroll`：重新生成本页
 - `action = closer_previous`：更贴近上一页
 
-### 第四步：用户确认预览后转 PPTX
+### 第四步：用户确认预览后的三个出口
 
-当所有页面图完成后，任务进入 `review_ready`。
+当所有页面图完成后，任务进入 `review_ready`。标题栏右侧与“生成 PPT”保持同一排、同一顺序：
 
-用户点击“转化 PPT”后，系统请求：
+1. **下载图组**：`GET /api/employee/services/[id]/ppt-polish/runs/[runId]/images`
+   文件：`app/api/employee/services/[id]/ppt-polish/runs/[runId]/images/route.ts`
+   按页码顺序打包成一个 ZIP，图片命名为 `01.png`、`02.png`……，用于直接交付、归档或交给别的工具继续处理。
+2. **生成 PDF**：`POST /api/employee/services/[id]/ppt-polish/runs/[runId]/pdf`
+   只合 PDF、不自动转 PPTX：任务进入 `pdf_queued`，后台执行脚本合完停在 `pdf_ready`，按钮变成“下载 PDF”。
+3. **生成 PPT**：`POST /api/employee/services/[id]/ppt-polish/runs/[runId]/ppt`
+   任务进入 `pdf_queued` 并带 `afterPdf = "ppt"`，后台合完 PDF 直接继续用 Codia 转 PPTX；若 PDF 已生成过，则直接进入 `ppt_queued`。完成后按钮变成“下载 PPTX”。
 
-- `POST /api/employee/services/[id]/ppt-polish/runs/[runId]/ppt`
-- 文件：`app/api/employee/services/[id]/ppt-polish/runs/[runId]/ppt/route.ts`
-
-当前目标是把美化后的页面图合成为 PPTX，并可配合 Codia 转化。
-
-PDF 接口：
+PDF 下载：
 
 - `GET /api/employee/services/[id]/ppt-polish/runs/[runId]/pdf`
 
@@ -591,7 +592,7 @@ PDF 接口：
 
 - 美化后的 PPTX
 - 可选 PDF
-- 页面预览图
+- 页面预览图（ZIP 图组）
 
 ### 当前验收点
 
@@ -606,6 +607,7 @@ PDF 接口：
 - 封面页和结尾页应更强情绪、少文字、风格突出。
 - 生成结果色彩风格要统一，不能每页突兀。
 - 页面预览图能点击放大。
+- 页图全部完成后，标题栏必须同时提供「下载图组」「生成 PDF」「生成 PPT」三个出口；已出 PDF 时显示「下载 PDF」，已出 PPTX 时显示「下载 PPTX」。
 
 ## 单页生图：当前交付流程
 

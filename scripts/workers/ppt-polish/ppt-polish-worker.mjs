@@ -553,8 +553,14 @@ async function createPdf(run) {
   }
   const storedName = nowName("pdf");
   await writeFile(path.join(documentRoot, storedName), makeImagePdf(images, 960, 540));
+  // 合完 PDF 要分两种情况收尾：
+  //   afterPdf === "ppt" —— 用户在预览页点了「生成 PPT」，继续让 Codia 转 PPTX；
+  //   其他情况（用户只点了「生成 PDF」）—— 停在 pdf_ready，让他先下载 PDF 或再决定转 PPT。
+  // 调度器的 activeStatuses 不含 pdf_ready，所以停在那里不会被反复处理。
+  const continueToPpt = run.afterPdf === "ppt";
   return writeRun(run, {
-    status: "ppt_queued",
+    status: continueToPpt ? "ppt_queued" : "pdf_ready",
+    afterPdf: undefined,
     pdfStoredName: storedName,
     coverStoredName: run.coverStoredName || run.slides?.[0]?.storedName,
     error: ""

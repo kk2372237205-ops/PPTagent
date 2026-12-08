@@ -12,7 +12,7 @@
  */
 
 import { useEffect, useState } from "react";
-import { Check, ChevronLeft, Download, LoaderCircle, OctagonX, Paperclip, Pencil, Plus, Save, X } from "lucide-react";
+import { Check, ChevronLeft, Download, FileText, LoaderCircle, OctagonX, Paperclip, Pencil, Plus, Save, X } from "lucide-react";
 import { employeeApi } from "@/lib/employee-api";
 import { deckStatusText } from "@/lib/employee-deck-shared";
 import type { Service } from "@/lib/employee-api-types";
@@ -25,7 +25,7 @@ async function responseJson(response: Response): Promise<Record<string, any>> {
   try { return JSON.parse(text); } catch { return { error: `服务返回了无法识别的内容（HTTP ${response.status}）` }; }
 }
 
-export function PolishInlineRun({ service, run, busy, workerWarning, onBack, onConfirm, onCreatePpt, onAddPageNotes, onSaveAllPageNotes, onCancel, onRegenerate, onRetry, onPreview }: {
+export function PolishInlineRun({ service, run, busy, workerWarning, onBack, onConfirm, onCreatePpt, onRunUpdate, onAddPageNotes, onSaveAllPageNotes, onCancel, onRegenerate, onRetry, onPreview }: {
   service: Service;
   run: PptPolishRun;
   busy: boolean;
@@ -33,6 +33,7 @@ export function PolishInlineRun({ service, run, busy, workerWarning, onBack, onC
   onBack: () => void;
   onConfirm: () => void;
   onCreatePpt: () => void;
+  onRunUpdate: (run: PptPolishRun) => void;
   onAddPageNotes: (pageIndexes: number[], note: string | { manualNote: string; clipIds: string[]; replace?: boolean }, replace?: boolean) => void;
   onSaveAllPageNotes: (entries: { pageIndex: number; note: string; clipIds: string[] }[]) => void;
   onCancel: () => void;
@@ -50,12 +51,19 @@ export function PolishInlineRun({ service, run, busy, workerWarning, onBack, onC
   const [clipPrompt, setClipPrompt] = useState("");
   const [clipColor, setClipColor] = useState<PolishPromptClip["color"]>("blue");
   const [clipSaving, setClipSaving] = useState(false);
+  // 和“生成 PPT”保持一致：下载图组 / 生成 PDF / 生成 PPT 三个出口放在同一排。
+  const [exportBusy, setExportBusy] = useState(false);
+  const [exportError, setExportError] = useState("");
   const done = run.slides?.filter(slide => slide.status === "completed").length || 0;
   const total = run.pageCount || run.slides?.length || 0;
   const workerBlocked = Boolean(workerWarning && ["confirmed", "planning", "generating", "pdf_queued", "ppt_queued", "ppt_processing"].includes(run.status));
   const statusText = workerBlocked ? "等待 Worker 启动" : deckStatusText(run.status);
   const pdfUrl = employeeApi.urls.polish.pdf(service.id, run.id);
   const pptUrl = employeeApi.urls.polish.ppt(service.id, run.id);
+  const imagesUrl = employeeApi.urls.polish.images(service.id, run.id);
+  const previewsReady = Boolean(run.slides?.length) && (run.slides || []).every(slide => slide.status === "completed" && Boolean(slide.storedName));
+  const hasPdf = Boolean(run.pdfStoredName);
+  const actionsBusy = busy || exportBusy;
   const sourcePages = run.sourceSnapshot?.pages || [];
   const sourcePageCount = run.sourceSnapshot?.pageCount || sourcePages.length;
   const selectingSourcePages = run.status === "source_ready" && sourcePages.length > 0;
@@ -146,6 +154,30 @@ export function PolishInlineRun({ service, run, busy, workerWarning, onBack, onC
       setEditingClipId(null);
     } finally { setClipSaving(false); }
   }
+
+  /**
+   * 只生成 PDF（不继续转 PPTX）。
+   *
+   * 和“生成 PPT”走的是两段路：这里把任务置为 pdf_queued，后台脚本合完 PDF 会停在
+   * pdf_ready 等用户下载；用户再点“生成 PPT”才会继续用 Codia 转 PPTX。
+   */
+  async function createPdf() {
+    setExportBusy(true);
+    setExportError("");
+    try {
+      const response = await employeeApi.polish.createPdf(service.id, run.id);
+      const result = await responseJson(response);
+      if (!response.ok) {
+        setExportError(String(result.error || "PDF 生成失败"));
+        return;
+      }
+      if (result.run) onRunUpdate(result.run as PptPolishRun);
+    } catch (error) {
+      setExportError(error instanceof Error ? error.message : "PDF 生成失败");
+    } finally {
+      setExportBusy(false);
+    }
+  }
   return <section className="design-run design-deck-run polish-inline-run">
     <div className="design-run-head">
       <div>
@@ -153,16 +185,19 @@ export function PolishInlineRun({ service, run, busy, workerWarning, onBack, onC
         <h2>{run.sourceName}</h2>
         <small>{total ? `${done}/${total} 页` : `${run.pageNotes?.length || 0} 条页级要求`} · {new Date(run.createdAt).toLocaleString("zh-CN")}</small>
       </div>
-      <div>
+      <div className="deck-export-actions">
         {run.status === "plan_ready" && <><button className="design-secondary polish-plan-back" onClick={onBack} disabled={busy}><ChevronLeft/>返回修改</button><button className="design-apply" onClick={onConfirm} disabled={busy}>确认并转换页面</button></>}
         {run.status === "source_ready" && <><button className="design-secondary polish-save-all-notes" onClick={() => onSaveAllPageNotes(savablePages.map(({ pageIndex, note, clipIds }) => ({ pageIndex, note, clipIds })))} disabled={busy || !savablePages.length} title={savablePages.length ? `一次保存这 ${savablePages.length} 页的要求` : "没有需要保存的改动"}><Save/>全部保存</button><button className="design-apply" onClick={onConfirm} disabled={busy}>开始生成页面</button></>}
         {["plan_ready", "confirmed", "planning", "source_ready", "generating"].includes(run.status) && <button className="polish-emergency-cancel" onClick={onCancel} disabled={busy}><OctagonX/>取消任务（紧急）</button>}
         {run.status === "failed" && run.slides?.length > 0 && <button className="design-apply" onClick={onRetry} disabled={busy}>重新生成失败页面</button>}
-        {["review_ready", "pdf_ready"].includes(run.status) && <button className="design-apply" onClick={onCreatePpt} disabled={busy}>转化 PPT</button>}
-        {run.pdfStoredName && <a className="design-secondary" href={pdfUrl}><Download/>下载 PDF</a>}
+        {previewsReady && ["review_ready", "pdf_ready", "ppt_ready", "failed"].includes(run.status) && <a className="design-secondary" href={imagesUrl}><Download/>下载图组</a>}
+        {run.status === "review_ready" && !hasPdf && <button className="design-secondary" onClick={() => void createPdf()} disabled={actionsBusy}>{exportBusy ? <LoaderCircle className="spin"/> : <FileText/>}生成 PDF</button>}
+        {hasPdf && ["review_ready", "pdf_ready", "ppt_ready", "failed"].includes(run.status) && <a className="design-secondary" href={pdfUrl}><Download/>下载 PDF</a>}
+        {["review_ready", "pdf_ready"].includes(run.status) && <button className="design-apply" onClick={onCreatePpt} disabled={actionsBusy}>生成 PPT</button>}
         {run.status === "ppt_ready" && run.pptStoredName && <a className="design-apply" href={pptUrl}><Download/>下载 PPTX</a>}
       </div>
     </div>
+    {exportError && <div className="design-error">{exportError}</div>}
     {run.error && <div className="design-error">{run.error}</div>}
     {workerBlocked && <div className="design-error">{workerWarning}</div>}
     {sourceConverting && <section className="polish-source-converting" aria-live="polite">

@@ -155,6 +155,9 @@ export const employeeApi = {
       post(`${employeeBase}/services/${serviceId}/ppt-polish/runs/${runId}/retry`),
     createPpt: (serviceId: string, runId: string) =>
       post(`${employeeBase}/services/${serviceId}/ppt-polish/runs/${runId}/ppt`),
+    /** 只生成 PDF（停在 pdf_ready，不会自动继续转 PPT）；下载地址见 urls.polish.pdf */
+    createPdf: (serviceId: string, runId: string) =>
+      post(`${employeeBase}/services/${serviceId}/ppt-polish/runs/${runId}/pdf`),
     regenerateSlide: (serviceId: string, runId: string, slideIndex: number, body: ApiBody) =>
       post(`${employeeBase}/services/${serviceId}/ppt-polish/runs/${runId}/slides/${slideIndex}/regenerate`, body)
   },
@@ -237,6 +240,7 @@ export const employeeApi = {
     polish: {
       pdf: (serviceId: string, runId: string) => `${employeeBase}/services/${serviceId}/ppt-polish/runs/${runId}/pdf`,
       ppt: (serviceId: string, runId: string) => `${employeeBase}/services/${serviceId}/ppt-polish/runs/${runId}/ppt`,
+      images: (serviceId: string, runId: string) => `${employeeBase}/services/${serviceId}/ppt-polish/runs/${runId}/images`,
       sourcePageImage: (serviceId: string, runId: string, pageIndex: number, updatedAt: string) =>
         withVersion(`${employeeBase}/services/${serviceId}/ppt-polish/runs/${runId}/source-pages/${pageIndex}`, updatedAt),
       slideImage: (serviceId: string, runId: string, slideIndex: number, updatedAt: string) =>

@@ -27,8 +27,8 @@ export async function POST(_request: NextRequest, context: { params: Promise<{ i
   }
   const now = new Date().toISOString();
   const updated = run.status === "pdf_ready"
-    ? { ...run, status: "ppt_queued", pptStoredName: undefined, codiaTaskId: undefined, codiaResponse: undefined, error: "", updatedAt: now }
-    : { ...run, status: "pdf_queued", pdfStoredName: undefined, pptStoredName: undefined, codiaTaskId: undefined, codiaResponse: undefined, error: "", updatedAt: now };
+    ? { ...run, status: "ppt_queued", afterPdf: undefined, pptStoredName: undefined, codiaTaskId: undefined, codiaResponse: undefined, error: "", updatedAt: now }
+    : { ...run, status: "pdf_queued", pptStoredName: undefined, codiaTaskId: undefined, codiaResponse: undefined, error: "", updatedAt: now, afterPdf: "ppt" };
   await writePolishRun(runId, updated);
   return NextResponse.json({ run: updated }, { status: 202 });
 }
