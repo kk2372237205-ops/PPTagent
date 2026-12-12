@@ -29,7 +29,8 @@ const polishRunRoot = path.join(workspaceRoot, "ppt-polish-runs");
 const workerHeartbeatPath = path.join(root, ".next-dev", "ppt-polish-worker-heartbeat.json");
 const pollMs = Math.max(600, Number(process.env.PPT_POLISH_POLL_MS || 1200));
 const staleGeneratingMs = Math.max(60_000, Number(process.env.PPT_POLISH_STALE_GENERATING_MS || 60_000));
-const polishConcurrency = Math.min(4, Math.max(1, Number(process.env.PPT_POLISH_CONCURRENCY || 2)));
+// 2026-12-12 硬上限 4→8：单任务能直接用满全局额度；撞限流就把 PPT_POLISH_CONCURRENCY 调回 4。
+const polishConcurrency = Math.min(8, Math.max(1, Number(process.env.PPT_POLISH_CONCURRENCY || 2)));
 // 任务级并发（默认关闭，保持既有串行行为）。
 // 打开后：一个任务在逐页重绘时，第二个任务也能同时开始，不再排队等前一个跑完。
 const parallelRunsEnabled = process.env.PPT_POLISH_PARALLEL_RUNS === "1";
@@ -801,7 +802,7 @@ function canProcessRun(run) {
 console.log(`PPT polish worker polling ${polishRunRoot}`);
 console.log(
   parallelRunsEnabled
-    ? `PPT polish parallel mode ON: 最多同时推进 ${parallelRunLimit} 个任务，全局最多 ${globalImageConcurrency} 张图同时生成。`
+    ? `PPT polish parallel mode ON: 最多同时推进 ${parallelRunLimit} 个任务，单任务最多 ${polishConcurrency} 张，全局最多 ${globalImageConcurrency} 张图同时生成。`
     : "PPT polish parallel mode OFF: 一次只处理一个任务（设 PPT_POLISH_PARALLEL_RUNS=1 打开）。"
 );
 // PPT 转 PNG 依赖外部程序 pdftoppm。启动时就把结果打出来：
