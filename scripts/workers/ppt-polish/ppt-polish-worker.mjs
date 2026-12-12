@@ -37,7 +37,7 @@ const parallelRunsEnabled = process.env.PPT_POLISH_PARALLEL_RUNS === "1";
 const parallelRunLimit = Math.max(1, Math.min(6, Number(process.env.PPT_POLISH_PARALLEL_RUN_LIMIT || 2)));
 // 全局图片闸门：所有任务加起来，同时在跑的 Image2 调用不超过这个数。
 // 每个任务自己的并发上限是 polishConcurrency；并行后总张数会翻倍，必须再有一道全局上限。
-const globalImageConcurrency = Math.max(1, Math.min(8, Number(process.env.PPT_POLISH_GLOBAL_IMAGE_CONCURRENCY || 3)));
+const globalImageConcurrency = Math.max(1, Math.min(32, Number(process.env.PPT_POLISH_GLOBAL_IMAGE_CONCURRENCY || 3)));
 const imageService = aiImageConfig();
 const imageRequest = createServiceFetch(imageService);
 const externalRequest = createServiceFetch({ serviceName: "Codia", proxyUrl: process.env.CODIA_PROXY_URL || "" });
