@@ -202,7 +202,9 @@ async function generateArkImage({
       // specified in the request are not valid。5.5 一次只出一张，去掉即可。
       response_format: "url",
       output_format: "png",
-      size: "2K",
+      // 尺寸统一走配置：ARK 支持严格按 WxH 出图（实测传 1536x864 就返回 1536x864），
+      // 默认沿用 AI_IMAGE_SIZE，保证和图片中转那条通道出来的图尺寸一致。
+      size: process.env.ARK_IMAGE_SIZE || process.env.AI_IMAGE_SIZE || "1536x864",
       stream: false,
       watermark: true
     })
