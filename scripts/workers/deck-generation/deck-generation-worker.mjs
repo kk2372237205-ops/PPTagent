@@ -51,11 +51,13 @@ const parallelRunLimit = Math.max(1, Math.min(8, Number(process.env.DECK_PARALLE
 // 串行时不需要它（一个任务的并发上限就是全局上限）；并行时必须要有，
 // 否则 3 个任务同时出图就是 9 张图一起打中转站，会撞容量错误。
 const globalImageConcurrency = Math.max(1, Math.min(12, Number(process.env.DECK_GLOBAL_IMAGE_CONCURRENCY || 5)));
-const deckGenerationConcurrency = Math.min(4, Math.max(1, Number(process.env.DECK_GENERATION_CONCURRENCY || 2)));
+// 2026-12-12 硬上限 4→8：单任务能直接用满 DECK_GLOBAL_IMAGE_CONCURRENCY；撞限流就把 DECK_GENERATION_CONCURRENCY 调回 4。
+const deckGenerationConcurrency = Math.min(8, Math.max(1, Number(process.env.DECK_GENERATION_CONCURRENCY || 2)));
 // Image2 requests are expensive and the relay queues aggressively when too many
 // page renders arrive together. Three is the stable default; deployments that
 // have measured spare relay capacity may still explicitly raise this to six.
-const advancedDeckGenerationConcurrency = Math.min(6, Math.max(1, Number(process.env.DECK_ADVANCED_GENERATION_CONCURRENCY || 3)));
+// 2026-12-12 硬上限 6→8，与全局额度对齐。
+const advancedDeckGenerationConcurrency = Math.min(8, Math.max(1, Number(process.env.DECK_ADVANCED_GENERATION_CONCURRENCY || 3)));
 const advancedSourceReadConcurrency = Math.min(3, Math.max(1, Number(process.env.DECK_ADVANCED_SOURCE_CONCURRENCY || 3)));
 const maxAdvancedVisualEvidence = 4;
 const advancedImageReferencesEnabled = process.env.DECK_ADVANCED_REFERENCE_IMAGES !== "0";
@@ -4901,7 +4903,7 @@ if (!skipTick) {
   console.log(runOnce ? "Deck generation worker started in one-shot mode." : "Deck generation worker started.");
   console.log(
     parallelRunsEnabled
-      ? `Deck generation parallel mode ON: 最多同时推进 ${parallelRunLimit} 个任务，全局最多 ${globalImageConcurrency} 张图同时生成。`
+      ? `Deck generation parallel mode ON: 最多同时推进 ${parallelRunLimit} 个任务，单任务最多 ${deckGenerationConcurrency} 张（高级版 ${advancedDeckGenerationConcurrency} 张），全局最多 ${globalImageConcurrency} 张图同时生成。`
       : "Deck generation parallel mode OFF: 一次只处理一个任务（设 DECK_PARALLEL_RUNS=1 打开）。"
   );
   while (true) {
