@@ -89,7 +89,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     if (!handshake.ok) return NextResponse.json({ error: handshake.error }, { status: 503 });
   }
   if (model.provider === "ark" && reference instanceof File && reference.size) {
-    return NextResponse.json({ error: "Seedream 5.0 暂不支持参考图，请先移除参考图后生成" }, { status: 400 });
+    return NextResponse.json({ error: "Seedream 暂不支持参考图，请先移除参考图后生成" }, { status: 400 });
   }
 
   if (model.provider === "openai" && reference instanceof File && reference.size && !imageService.supportsEdits) {
@@ -197,8 +197,11 @@ async function generateArkImage({
     body: JSON.stringify({
       model,
       prompt,
-      sequential_image_generation: "disabled",
+      // Seedream 5.5（doubao-seedream-5-5-*）不再接受 sequential_image_generation，
+      // 带上它会直接返回 InvalidParameter: The parameter `sequential_image_generation`
+      // specified in the request are not valid。5.5 一次只出一张，去掉即可。
       response_format: "url",
+      output_format: "png",
       size: "2K",
       stream: false,
       watermark: true
@@ -206,15 +209,15 @@ async function generateArkImage({
   }, 300000);
   const result = await response.json();
   if (!response.ok || !result.data?.[0]) {
-    throw new Error(readProviderError(result, "Seedream 5.0 图片生成失败"));
+    throw new Error(readProviderError(result, "Seedream 图片生成失败"));
   }
   const image = result.data[0] as { url?: string; b64_json?: string };
   if (image.b64_json) {
     return { buffer: Buffer.from(image.b64_json, "base64"), contentType: "image/png", originalUrl: null };
   }
-  if (!image.url) throw new Error("Seedream 5.0 没有返回图片地址");
+  if (!image.url) throw new Error("Seedream 没有返回图片地址");
   const imageResponse = await fetchWithReadableNetworkError(image.url, {}, 90000);
-  if (!imageResponse.ok) throw new Error("Seedream 5.0 生成图片下载失败");
+  if (!imageResponse.ok) throw new Error("Seedream 生成图片下载失败");
   return {
     buffer: Buffer.from(await imageResponse.arrayBuffer()),
     contentType: imageResponse.headers.get("content-type") || "image/png",
