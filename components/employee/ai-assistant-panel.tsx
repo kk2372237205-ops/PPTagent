@@ -92,7 +92,7 @@ export function AiPanel({ service, employee, refresh, notify }: { service: Servi
     ? {
       ok: selectedImageModel.available,
       checking: false,
-      text: selectedImageModel.available ? "Seedream 已就绪" : "尚未配置 ARK_API_KEY"
+      text: selectedImageModel.available ? `${selectedImageModel.label} 已就绪` : "尚未配置 ARK_API_KEY"
     }
     : {
       ok: Boolean(openAiHealth?.image?.ok),
@@ -291,7 +291,7 @@ export function AiPanel({ service, employee, refresh, notify }: { service: Servi
           </article>;
         }) : <div className="ai-welcome"><ImagePlus/><h3>AI 图片生成</h3><p>生成结果默认只在你的面板里，收录后进入你的素材库。</p></div>}
       </div>
-      <div className="ai-composer">{imageStatus && <div className={"ai-image-status " + imageStatus.kind}>{imageStatus.text}</div>}{busy && <div className="ai-image-status ok"><LoaderCircle className="spin"/>正在创建绘图任务，提示词会留在这里。</div>}{reference && <div className="ai-reference"><span><ImagePlus/>{reference.name}</span><button onClick={() => setReference(null)}><X/></button></div>}<textarea value={prompt} onChange={event => setPrompt(event.target.value)} onPaste={event => { const image = Array.from(event.clipboardData.files).find(file => file.type.startsWith("image/")); if (image && selectedImageSupportsReference) setReference(image); }} placeholder="例如：宝石蓝与浅蓝的商务科技背景，高级、留白充足..."/><div><input ref={fileRef} hidden type="file" accept="image/*" onChange={event => setReference(event.target.files?.[0] || null)}/><button onClick={() => fileRef.current?.click()} disabled={!selectedImageSupportsReference} title={selectedImageSupportsReference ? "添加参考图" : "Seedream 5.0 暂不支持参考图"}><Paperclip/>参考图</button><label>生成<select value={count} onChange={event => setCount(Number(event.target.value))}>{[1,2,3,4].map(value => <option key={value}>{value}</option>)}</select>张</label><button className="ai-generate" onClick={generate} disabled={busy || !prompt.trim()}>{busy ? <LoaderCircle className="spin"/> : <Sparkles/>}生成</button></div></div>
+      <div className="ai-composer">{imageStatus && <div className={"ai-image-status " + imageStatus.kind}>{imageStatus.text}</div>}{busy && <div className="ai-image-status ok"><LoaderCircle className="spin"/>正在创建绘图任务，提示词会留在这里。</div>}{reference && <div className="ai-reference"><span><ImagePlus/>{reference.name}</span><button onClick={() => setReference(null)}><X/></button></div>}<textarea value={prompt} onChange={event => setPrompt(event.target.value)} onPaste={event => { const image = Array.from(event.clipboardData.files).find(file => file.type.startsWith("image/")); if (image && selectedImageSupportsReference) setReference(image); }} placeholder="例如：宝石蓝与浅蓝的商务科技背景，高级、留白充足..."/><div><input ref={fileRef} hidden type="file" accept="image/*" onChange={event => setReference(event.target.files?.[0] || null)}/><button onClick={() => fileRef.current?.click()} disabled={!selectedImageSupportsReference} title={selectedImageSupportsReference ? "添加参考图" : "Seedream 暂不支持参考图"}><Paperclip/>参考图</button><label>生成<select value={count} onChange={event => setCount(Number(event.target.value))}>{[1,2,3,4].map(value => <option key={value}>{value}</option>)}</select>张</label><button className="ai-generate" onClick={generate} disabled={busy || !prompt.trim()}>{busy ? <LoaderCircle className="spin"/> : <Sparkles/>}生成</button></div></div>
     </>}
     {preview && <ImagePreviewModal image={preview} onClose={() => setPreview(null)}/>}
   </aside>;
