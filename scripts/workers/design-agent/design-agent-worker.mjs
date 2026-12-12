@@ -33,6 +33,12 @@ const arkRequest = createServiceFetch({ serviceName: "火山方舟 Seedream", pr
 // 第三次改用更小的尺寸，减少上游生成耗时，最后再统一缩放到 1920x1080。
 const imageFallbackSize = String(process.env.AI_IMAGE_FALLBACK_SIZE || "1024x1024").trim() || "1024x1024";
 const workerHeartbeatPath = path.join(root, ".next-dev", "design-agent-worker-heartbeat.json");
+// 2026-12-12 并行处理多个生图任务。
+// 此前是 while(true){ claimRun(); await processRun(); }，一次只跑一个任务，
+// 第二个人点生成要等第一个人全部跑完。现在最多同时推进 parallelRunLimit 个任务；
+// 每个任务内部仍是一张一张出（原批量循环不变），所以同一瞬间出图数 = 组数 × 1。
+const parallelRunsEnabled = process.env.DESIGN_AGENT_PARALLEL_RUNS === "1";
+const parallelRunLimit = Math.max(1, Math.min(8, Number(process.env.DESIGN_AGENT_PARALLEL_RUN_LIMIT || 4)));
 let cachedProjectCutoutSkill = null;
 let workerHeartbeatState = "booting";
 let workerHeartbeatTimer = null;
@@ -1331,23 +1337,49 @@ async function processRun(run) {
 }
 
 async function loop() {
-  console.log("Design agent worker started.");
+  console.log(parallelRunsEnabled
+    ? `Design agent parallel mode ON: 最多同时推进 ${parallelRunLimit} 个任务，每个任务一次出 1 张。`
+    : "Design agent worker started.");
   await writeWorkerHeartbeat("started");
   startWorkerHeartbeat();
+
+  // 单个任务的完整生命周期（含失败落库）。并行与串行两条路径共用。
+  async function runOne(run) {
+    await writeWorkerHeartbeat(`running:${run.id}`);
+    try {
+      await processRun(run);
+    } catch (error) {
+      if (error?.code === "DESIGN_AGENT_CANCELLED") return;
+      const employeeMessage = employeeFacingFailure(error);
+      console.error(`Design agent run ${run.id} failed:`, error instanceof Error ? error.message : error);
+      await setRun(run.id, { status: "failed", error: employeeMessage, finishedAt: new Date() });
+      await logEvent(run.id, "failed", "failed", `${employeeMessage} (${safeFailureDetail(error)})`);
+    }
+  }
+
+  // inFlight 只用于统计并发数，真正的互斥由 claimRun 的 status 守卫保证。
+  const inFlight = new Set();
+
   while (true) {
     try {
+      if (parallelRunsEnabled) {
+        while (inFlight.size < parallelRunLimit) {
+          const next = await claimRun();
+          if (!next) break;
+          inFlight.add(next.id);
+          runOne(next)
+            .catch(error => console.error(`Design agent run ${next.id} unexpected error:`, error instanceof Error ? error.message : error))
+            .finally(() => inFlight.delete(next.id));
+        }
+        await writeWorkerHeartbeat(inFlight.size ? `parallel:${inFlight.size}/${parallelRunLimit}` : "parallel-idle");
+        await sleep(pollMs);
+        continue;
+      }
+
       await writeWorkerHeartbeat("polling");
       const run = await claimRun();
       if (run) {
-        await writeWorkerHeartbeat(`running:${run.id}`);
-        try { await processRun(run); }
-        catch (error) {
-          if (error?.code === "DESIGN_AGENT_CANCELLED") continue;
-          const employeeMessage = employeeFacingFailure(error);
-          console.error(`Design agent run ${run.id} failed:`, error instanceof Error ? error.message : error);
-          await setRun(run.id, { status: "failed", error: employeeMessage, finishedAt: new Date() });
-          await logEvent(run.id, "failed", "failed", `${employeeMessage} (${safeFailureDetail(error)})`);
-        }
+        await runOne(run);
         await writeWorkerHeartbeat("completed-run");
         continue;
       }

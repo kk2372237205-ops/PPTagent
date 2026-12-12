@@ -50,7 +50,7 @@ const parallelRunLimit = Math.max(1, Math.min(8, Number(process.env.DECK_PARALLE
 // 全局图片闸门：所有任务加起来，同时进行的 Image2 调用不超过这个数。
 // 串行时不需要它（一个任务的并发上限就是全局上限）；并行时必须要有，
 // 否则 3 个任务同时出图就是 9 张图一起打中转站，会撞容量错误。
-const globalImageConcurrency = Math.max(1, Math.min(12, Number(process.env.DECK_GLOBAL_IMAGE_CONCURRENCY || 5)));
+const globalImageConcurrency = Math.max(1, Math.min(32, Number(process.env.DECK_GLOBAL_IMAGE_CONCURRENCY || 5)));
 // 2026-12-12 硬上限 4→8：单任务能直接用满 DECK_GLOBAL_IMAGE_CONCURRENCY；撞限流就把 DECK_GENERATION_CONCURRENCY 调回 4。
 const deckGenerationConcurrency = Math.min(8, Math.max(1, Number(process.env.DECK_GENERATION_CONCURRENCY || 2)));
 // Image2 requests are expensive and the relay queues aggressively when too many
