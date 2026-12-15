@@ -24,6 +24,7 @@ import { canOpenEmployeeAdmin } from "@/lib/employee-permissions";
 import { deckStatusText } from "@/lib/employee-deck-shared";
 import { safeJson } from "@/lib/employee-format";
 import { generatedImageUrl } from "@/lib/employee-image-urls";
+import { nextMaterialOrder } from "@/components/employee/tools-ai-shared";
 import {
   Bot, BriefcaseBusiness, Check, ChevronLeft,
   FileText, ImagePlus,
@@ -212,6 +213,7 @@ function DesignStudio({ service, employee, refresh, notify, back, openEditor }: 
   const [localReferences, setLocalReferences] = useState<LocalDesignReference[]>([]);
   const [polishDraftRun, setPolishDraftRun] = useState<PptPolishRun | null>(null);
   const [previewImage, setPreviewImage] = useState<{ url: string; title: string } | null>(null);
+  const [collectingMaster, setCollectingMaster] = useState(false);
   // 三条链路（单页设计 / 生成 PPT / 美化 PPT）的状态与加载都收敛到这个 Hook，
   // DesignStudio 只负责编排显示与把动作传给各面板。
   const focusHistoryTop = useCallback(() => {
@@ -352,6 +354,26 @@ function DesignStudio({ service, employee, refresh, notify, back, openEditor }: 
   const reconstructionReady = activeRun?.status === "completed" && reconstructionStatus === "completed" && Boolean(reconstructionRunId);
   const qaNeedsReview = Boolean(assetFiles.qaNeedsReview) || plan.qa?.status === "needs-review";
   const activeDesignEvents = activeRun?.events || [];
+  const masterCollected = Boolean(masterImageId && service.materialItems.some(item => item.employee.id === employee.id && item.image.id === masterImageId));
+  // 把生图结果加入「我的素材库」，之后可在左侧设计素材里选它作为下一轮生图的参考图。
+  async function collectMasterImage() {
+    if (!masterImageId || collectingMaster) return;
+    setCollectingMaster(true);
+    try {
+      const response = await fetch(`/api/employee/generated-images/${masterImageId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          isMaterial: true,
+          materialOrder: nextMaterialOrder(service.materialItems.filter(item => item.employee.id === employee.id))
+        })
+      });
+      const result = await responseJson(response);
+      if (!response.ok) return notify(result.error || "加入素材库失败");
+      notify("已加入素材库，可在左侧「设计素材」里选它作为参考图");
+      await refresh(true);
+    } finally { setCollectingMaster(false); }
+  }
   async function selectBatch(index: number) {
     if (!activeRun || index === selectedBatchIndex) return;
     const response = await fetch(`/api/employee/services/${service.id}/design-agent/runs/${activeRun.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ selectedBatchIndex: index }) });
@@ -363,7 +385,7 @@ function DesignStudio({ service, employee, refresh, notify, back, openEditor }: 
 
   return <main className="design-studio">
     <aside className={"design-material-drawer " + (drawerOpen ? "open" : "")}>{drawerOpen && <><header><div><ImagePlus/><span><b>设计素材</b><small>我的素材库</small></span></div><button onClick={() => setDrawerOpen(false)}><ChevronLeft/></button></header><div className="design-material-grid">{mineMaterials.map(item => <button key={item.id} className={selectedMaterials.includes(item.image.id) ? "selected" : ""} onClick={() => toggleMaterial(item.image.id)}><img src={generatedImageUrl(item.image.id)} alt="参考素材"/><i>{selectedMaterials.includes(item.image.id) ? "已选" : "选择"}</i></button>)}</div></>} {!drawerOpen && <button className="design-drawer-open" onClick={() => setDrawerOpen(true)}><ImagePlus/>素材</button>}</aside>
-    <section className="design-board"><header><button onClick={back}><ChevronLeft/>返回 PPT 编辑</button><span>WZLCF · INTELLIGENT SLIDE DESIGN</span><h1>将想法变为产品</h1></header>{activePolishRun ? <PolishInlineRun key={activePolishRun.id} service={service} run={activePolishRun} busy={busy} workerWarning={polishWorkerWarning} onBack={editPolishPlan} onConfirm={() => void polishActions.confirmPolishRun()} onCreatePpt={() => void polishActions.createPolishPpt()} onRunUpdate={setPolishRun} onAddPageNotes={(pageIndexes, pageNote) => void polishActions.addPolishPageNotes(pageIndexes, pageNote)} onSaveAllPageNotes={(entries) => void polishActions.saveAllPolishPageNotes(entries)} onCancel={() => void polishActions.cancelPolishRun()} onRegenerate={(slideIndex, action) => void polishActions.regeneratePolishSlide(slideIndex, action)} onRetry={() => void polishActions.retryPolishRun()} onPreview={setPreviewImage}/> : activeDeckRun ? <DeckGenerationRunPanel service={service} run={activeDeckRun} busy={busy} onRunUpdate={setDeckRun} onConfirm={() => void deckActions.confirmDeckRun()} onReplan={(stylePack) => void deckActions.replanDeckRun(stylePack)} onCreatePpt={() => void deckActions.createDeckPpt()} onRegenerate={(slideId, action) => void deckActions.regenerateDeckSlide(slideId, action)} onPreview={setPreviewImage} /> : activeRun ? <DesignRunPanel service={service} activeRun={activeRun} reconstructionRunId={reconstructionRunId} busy={busy} masterImageId={masterImageId} cleanBackgroundImageId={cleanBackgroundImageId} reconstructionReady={reconstructionReady} qaNeedsReview={qaNeedsReview} activeDesignEvents={activeDesignEvents} workerWarning={workerWarning} plan={plan} cancelRun={cancelRun} applyRun={applyRun} openExplode={openExplode} setPreviewImage={setPreviewImage} /> : <section className="design-empty"><WandSparkles/><h2>从右下角数字人开始</h2><p>选择文生图、生成 PPT 或美化 PPT，提交后可在这里追踪每一步。</p></section>}</section>
+    <section className="design-board"><header><button onClick={back}><ChevronLeft/>返回 PPT 编辑</button><span>WZLCF · INTELLIGENT SLIDE DESIGN</span><h1>将想法变为产品</h1></header>{activePolishRun ? <PolishInlineRun key={activePolishRun.id} service={service} run={activePolishRun} busy={busy} workerWarning={polishWorkerWarning} onBack={editPolishPlan} onConfirm={() => void polishActions.confirmPolishRun()} onCreatePpt={() => void polishActions.createPolishPpt()} onRunUpdate={setPolishRun} onAddPageNotes={(pageIndexes, pageNote) => void polishActions.addPolishPageNotes(pageIndexes, pageNote)} onSaveAllPageNotes={(entries) => void polishActions.saveAllPolishPageNotes(entries)} onCancel={() => void polishActions.cancelPolishRun()} onRegenerate={(slideIndex, action) => void polishActions.regeneratePolishSlide(slideIndex, action)} onRetry={() => void polishActions.retryPolishRun()} onPreview={setPreviewImage}/> : activeDeckRun ? <DeckGenerationRunPanel service={service} run={activeDeckRun} busy={busy} onRunUpdate={setDeckRun} onConfirm={() => void deckActions.confirmDeckRun()} onReplan={(stylePack) => void deckActions.replanDeckRun(stylePack)} onCreatePpt={() => void deckActions.createDeckPpt()} onRegenerate={(slideId, action) => void deckActions.regenerateDeckSlide(slideId, action)} onPreview={setPreviewImage} /> : activeRun ? <DesignRunPanel service={service} activeRun={activeRun} reconstructionRunId={reconstructionRunId} busy={busy} masterImageId={masterImageId} cleanBackgroundImageId={cleanBackgroundImageId} reconstructionReady={reconstructionReady} qaNeedsReview={qaNeedsReview} activeDesignEvents={activeDesignEvents} workerWarning={workerWarning} plan={plan} cancelRun={cancelRun} applyRun={applyRun} openExplode={openExplode} setPreviewImage={setPreviewImage} collectMaster={() => void collectMasterImage()} masterCollected={masterCollected} collectingMaster={collectingMaster} /> : <section className="design-empty"><WandSparkles/><h2>从右下角数字人开始</h2><p>选择文生图、生成 PPT 或美化 PPT，提交后可在这里追踪每一步。</p></section>}</section>
     <div ref={historyRef} className="design-run-history">{[...deckRuns.map(run => ({ kind: "deck" as const, run, createdAt: run.createdAt })), ...polishRuns.map(run => ({ kind: "polish" as const, run, createdAt: run.createdAt })), ...runs.map(run => ({ kind: "image" as const, run, createdAt: run.createdAt }))].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()).slice(0, 8).map(item => item.kind === "deck" ? <button key={`deck-${item.run.id}`} className={activeDeckRun?.id === item.run.id && !activePolishRun ? "active" : ""} onClick={() => { setActiveRun(null); setActivePolishRun(null); setDeckRun(item.run); }}><span>生成 PPT</span><b>{item.run.projectName}</b><small>{deckStatusText(item.run.status)}</small></button> : item.kind === "polish" ? <button key={`polish-${item.run.id}`} className={activePolishRun?.id === item.run.id ? "active" : ""} onClick={() => { setActiveRun(null); setActiveDeckRun(null); setActivePolishRun(item.run); }}><span>美化 PPT</span><b>{item.run.sourceName}</b><small>{deckStatusText(item.run.status)}</small></button> : <button key={`image-${item.run.id}`} className={activeRun?.id === item.run.id && !activeDeckRun && !activePolishRun ? "active" : ""} onClick={() => { setActivePolishRun(null); setActiveDeckRun(null); setActiveRun(item.run); }}><span>{item.run.generationMode === "mixed" ? "混合" : "文生图"}</span><b>{item.run.brief}</b><small>{item.run.status}</small></button>)}</div>
     {batches.length > 1 && <div className="design-batch-picker">{batches.map((batch, index) => <button key={index} className={selectedBatchIndex === index ? "active" : ""} disabled={!batch.assetFiles?.reconstructionRunId} onClick={() => void selectBatch(index)}>第 {index + 1} 份</button>)}</div>}
     <div className="design-mentor">
