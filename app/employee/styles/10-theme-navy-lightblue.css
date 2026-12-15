@@ -246,13 +246,16 @@
 .design-quality-switch { position:absolute;top:28px;right:254px;z-index:7;display:flex;gap:6px;padding:5px;border:1px solid #365878;border-radius:9px;background:rgba(10,28,48,.82);backdrop-filter:blur(10px); }.design-quality-switch button { border:0;border-radius:6px;background:transparent;color:#9bb5c8;padding:6px 8px;font-size:9px;cursor:pointer; }.design-quality-switch button.active { background:#245a7d;color:#ecf9ff;font-weight:800; } @media (max-width:1250px) { .design-quality-switch { right:16px;top:76px; } .explode-refine-panel { right:16px;top:30vh;max-height:calc(70vh - 24px);overflow:auto; }.explode-text-actions { display:none; } }
 
 /* 2026-12-15 生图结果（完整样片）的两个操作：加入素材库 / 保存图片。
-   控件做成卡片内部底栏，和 AI 面板结果卡的控件一致（不要放在卡片外面，
-   放在 grid 里会被 auto margin 压成内容宽度并居中）。 */
+   必须用 .design-preview > .design-preview-actions 这个更高优先级的选择器：
+   同文件里有一条 .design-preview>div { height:100%; flex-direction:column; align-items:center; justify-content:center }
+   是给加载占位 div 写的，会把我这里的高度/方向/对齐全部压掉（第一次改错就是踩了这个）。
+   按钮视觉对齐图二那组控件：border-radius:9px、padding:9px 12px、font-size:11px、描边 #436583、底色 #203a55。 */
 .design-preview.has-actions { padding-bottom:52px; }
 .design-preview.has-actions .design-preview-open { bottom:52px; }
-.design-preview-actions { position:absolute; left:0; right:0; bottom:0; height:52px; z-index:3; display:flex; align-items:center; justify-content:flex-end; gap:8px; padding:0 12px; background:rgba(10,18,30,.82); border-top:1px solid #23374d; }
-.design-preview-actions .design-collect-material,
-.design-preview-actions .design-save-image { height:32px; padding:0 12px; border:1px solid #3b485c; border-radius:8px; background:#212f45; color:#d9e2ed; display:inline-flex; align-items:center; gap:6px; font-size:12px; line-height:1; white-space:nowrap; text-decoration:none; cursor:pointer; }
-.design-preview-actions .design-collect-material:hover,
-.design-preview-actions .design-save-image:hover { border-color:#6ea8d8; background:#2a3d58; }
-.design-preview-actions .design-collect-material:disabled { opacity:.55; cursor:default; }
+.design-preview > .design-preview-actions { position:absolute; left:0; right:0; bottom:0; height:52px; z-index:3; flex-direction:row; align-items:center; justify-content:flex-end; gap:8px; padding:0 14px; background:rgba(10,18,30,.86); border-top:1px solid #23374d; color:#e2f0ff; font-size:11px; }
+.design-preview-actions button,
+.design-preview-actions a { border:1px solid #436583; border-radius:9px; background:#203a55; color:#e2f0ff; padding:9px 12px; display:inline-flex; align-items:center; gap:5px; font-size:11px; line-height:1; text-decoration:none; cursor:pointer; white-space:nowrap; }
+.design-preview-actions button:hover,
+.design-preview-actions a:hover { border-color:#6ea8d8; background:#27486a; }
+.design-preview-actions button:disabled { opacity:.5; cursor:default; }
+.design-preview-actions svg { width:14px; height:14px; margin:0; }
