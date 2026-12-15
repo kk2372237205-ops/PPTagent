@@ -14,7 +14,7 @@ import { Activity, ArrowRight, BriefcaseBusiness, FileText, LayoutDashboard, Log
 import { employeeApi } from "@/lib/employee-api";
 import { Consultation, Employee, EmployeeFeature, Message, Service } from "@/lib/employee-api-types";
 import { canAssignOrders, canOpenEmployeeAdmin, compactIdentity, identityProviderLabel, roleLabels } from "@/lib/employee-permissions";
-import { formatDate, formatDateTime, maskPhone, statusSlug } from "@/lib/employee-format";
+import { formatDate, maskPhone, statusSlug } from "@/lib/employee-format";
 import { EmployeeBrand } from "./employee-login";
 import { OrderManagementModal, type OrderManagementMode } from "./order-management-modal";
 
@@ -209,10 +209,10 @@ export function EmployeeCustomerNeedsPanel({ consultation }: { consultation: Con
 }
 
 export function TeamView({ employees, services }: { employees: Employee[]; services: Service[] }) {
-  const activities = services.flatMap(service => service.activities.map(item => ({ ...item, service }))).sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt)).slice(0, 12);
-  return <div className="employee-page"><header className="employee-page-head"><div><span>TEAM COLLABORATION</span><h1>团队协作</h1><p>查看成员状态、负责订单与最近操作。</p></div></header>
+  // 2026-12-15 按成员要求移除「最近操作」流水：它只是把各订单的操作日志汇总展示，
+  // 对协作没有实际帮助，反而容易让人看到别人的操作记录产生误会。
+  return <div className="employee-page"><header className="employee-page-head"><div><span>TEAM COLLABORATION</span><h1>团队协作</h1><p>查看成员状态与负责订单。</p></div></header>
     <div className="employee-team-grid">{employees.map(item => <article key={item.membership.id}><div>{item.name.slice(0, 1)}</div><span><b>{item.name}</b><small>{roleLabels[item.membership.role] || "成员"} · {item.membership.position || item.membership.organization.name}</small></span><em className={item.membership.status === "active" ? "online" : ""}>{item.membership.status === "active" ? "已开通" : item.membership.status === "pending" ? "待审批" : "已停用"}</em><p>负责 {services.filter(service => service.assigneeId === item.id).length} 个订单 · 登录 {item.membership.loginCount} 次</p></article>)}</div>
-    <section className="employee-activity-panel"><h2>最近操作</h2>{activities.length ? activities.map(item => <div key={item.id}><Activity/><span><b>{item.employee.name}</b>{item.detail}<small>{item.service.number} · {formatDateTime(item.createdAt)}</small></span></div>) : <p>团队操作记录将在这里出现。</p>}</section>
   </div>;
 }
 
